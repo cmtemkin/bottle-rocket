@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nanit-voice-logger"
+version = "0.1.0"
+description = "Personal voice/text logger for Nanit care logs: CLI, HTTP endpoint and MCP server"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "aiohttp>=3.9,<4",   # same HTTP client the upstream aionanit code uses
+    "fastapi>=0.110",
+    "uvicorn>=0.29",     # runs the FastAPI app (already a dependency of mcp)
+    "mcp>=2.3,<3",       # MCPServer API; 1.x has a different one
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "httpx>=0.27",       # FastAPI's TestClient needs it (already a dependency of mcp)
+]
+
+[project.scripts]
+nanit = "nanit_logger.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]

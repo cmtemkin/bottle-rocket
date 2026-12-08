@@ -1,0 +1,31 @@
+# Secrets: never commit these
+.env
+.env.*
+!.env.example
+session.json
+*.token
+*.tokens.json
+nanit-session*.json
+
+# Vercel CLI link folder
+.vercel
+
+# Exports can contain family data
+exports/
+*.csv
+nanit-export*.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.DS_Store
+
+# Built shortcut files hold the server token
+shortcuts/out/
+*.shortcut

@@ -1,0 +1,8 @@
+# Only app.py, pyproject.toml, README.md and src/ are needed on Vercel.
+.venv
+tests
+.env
+.env.*
+*.egg-info
+__pycache__
+.pytest_cache
