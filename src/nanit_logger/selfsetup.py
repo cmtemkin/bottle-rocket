@@ -57,6 +57,10 @@ NO_STORAGE = (
     "project, go to Storage, create a Blob store with private access and connect it to the "
     "project, then redeploy."
 )
+CANNOT_WRITE = (
+    "This copy cannot save to its storage, so signing in would not stick. In Vercel, open the "
+    "project, go to Storage and check that a private Blob store is connected, then redeploy."
+)
 PAGE_HEADERS = {
     "Cache-Control": "no-store",
     "X-Frame-Options": "DENY",
@@ -203,6 +207,14 @@ def create_selfsetup_app(config: Config, service_factory: Callable = NanitServic
             settings = await current_settings(fresh=True)
         except NanitError:
             return _reply(200, "The storage could not be read. Try again in a minute.", storage=False, set_up=False)
+        if settings is None and not cached.get("can_write"):
+            # Before asking anyone for a password, prove the storage can be written to.
+            try:
+                await open_settings(config, "check.txt").write_text("ok")
+                cached["can_write"] = True
+            except NanitError as exc:
+                log.warning("Storage check failed: %s", exc)
+                return _reply(200, CANNOT_WRITE, storage=False, set_up=False)
         return _reply(200, "", ok=True, storage=True, set_up=settings is not None)
 
     @app.post("/setup/signin")

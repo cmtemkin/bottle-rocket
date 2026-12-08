@@ -228,8 +228,9 @@ class FileDoc:
         temporary.replace(self.path)
 
 
-def open_settings(config: Config) -> FileDoc | BlobStore:
-    """Where the self-setup server keeps its settings: next to the session, same privacy."""
+def open_settings(config: Config, name: str = "settings.json") -> FileDoc | BlobStore:
+    """Where the self-setup server keeps its settings: next to the session, same privacy.
+    ``name`` picks another small file in the same place (the storage check uses one)."""
     if config.session_store == VERCEL_BLOB:
         if not (config.blob_token or config.blob_store_id):
             raise ValueError("The settings need a connected Blob store, like the session.")
@@ -237,10 +238,10 @@ def open_settings(config: Config) -> FileDoc | BlobStore:
             config.blob_token or "",
             config.blob_api,
             config.blob_read_base,
-            SETTINGS_PATHNAME,
+            SETTINGS_PATHNAME.replace("settings.json", name),
             store_id=config.blob_store_id,
         )
-    return FileDoc(config.token_file.with_name("settings.json"))
+    return FileDoc(config.token_file.with_name(name))
 
 
 def open_store(config: Config) -> FileStore | BlobStore:
