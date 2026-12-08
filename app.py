@@ -28,10 +28,15 @@ if config.server_token and not isinstance(open_store(config), BlobStore):
     # also raises when the Blob token is missing
     raise RuntimeError("On Vercel, NANIT_SESSION_STORE must be vercel-blob.")
 
-if config.server_token:
-    app = create_app(config)  # raises when NANIT_SERVER_TOKEN is too short
-else:
-    # No token set: this is a shared copy that sets itself up from its own home page.
-    from nanit_logger.selfsetup import create_selfsetup_app  # noqa: E402
 
-    app = create_selfsetup_app(config)
+
+def build():
+    if config.server_token:
+        return create_app(config)  # raises when NANIT_SERVER_TOKEN is too short
+    # No token set: this is a shared copy that sets itself up from its own home page.
+    from nanit_logger.selfsetup import create_selfsetup_app
+
+    return create_selfsetup_app(config)
+
+
+app = build()  # Vercel wants this exact shape: a top-level assignment named app
