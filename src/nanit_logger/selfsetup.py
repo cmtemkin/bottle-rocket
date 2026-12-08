@@ -43,7 +43,7 @@ from .net import new_session
 from .server import MCP_PREFIX, NOTHING_THERE, create_app
 from .service import NanitService
 from .setup_page import PAGE
-from .stores import open_settings, open_store
+from .stores import OIDC_HEADER, open_settings, open_store, request_oidc_token
 
 log = logging.getLogger("nanit_logger")
 
@@ -176,6 +176,12 @@ def create_selfsetup_app(config: Config, service_factory: Callable = NanitServic
             "units": settings.units,
             "baby": settings.baby,
         }
+
+    @app.middleware("http")
+    async def note_vercel_token(request: Request, call_next: Callable) -> Any:
+        """Vercel hands each request a short-lived token; the Blob store is opened with it."""
+        request_oidc_token.set(request.headers.get(OIDC_HEADER))
+        return await call_next(request)
 
     @app.exception_handler(RequestValidationError)
     async def bad_request(request: Request, exc: RequestValidationError) -> JSONResponse:

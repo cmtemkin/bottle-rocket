@@ -31,7 +31,9 @@ from storage, not the CDN cache: a cached copy of rotated tokens would be a dead
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
+import os
 import weakref
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
@@ -48,6 +50,20 @@ from .tokens import Session
 log = logging.getLogger("nanit_logger")
 
 BLOB_API_VERSION = "12"
+OIDC_API_VERSION = "13"  # what Vercel's own SDK sends with the short-lived token
+OIDC_HEADER = "x-vercel-oidc-token"  # Vercel puts the short-lived token on each request
+
+# The short-lived Vercel token of the request being served (set by the server, see selfsetup.py).
+request_oidc_token: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "request_oidc_token", default=None
+)
+
+
+def _oidc_token() -> str:
+    token = (request_oidc_token.get() or os.environ.get("VERCEL_OIDC_TOKEN") or "").strip()
+    if not token:
+        raise SessionStoreError("The session store (Vercel Blob) could not be opened: no Vercel token.")
+    return token
 BLOB_PATHNAME = "nanit-voice-logger/session.json"
 SETTINGS_PATHNAME = "nanit-voice-logger/settings.json"  # only the self-setup server uses it
 BLOB_TOKEN_PREFIX = "vercel_blob_rw_"
@@ -94,13 +110,21 @@ class BlobStore:
         api: str = DEFAULT_BLOB_API,
         read_base: str | None = None,
         pathname: str = BLOB_PATHNAME,
+        store_id: str | None = None,
     ) -> None:
-        store_id, _, secret = token.removeprefix(BLOB_TOKEN_PREFIX).partition("_")
-        if not token.startswith(BLOB_TOKEN_PREFIX) or not store_id or not secret:
-            raise ValueError(
-                "BLOB_READ_WRITE_TOKEN does not look like a Vercel Blob read-write token "
-                "(vercel_blob_rw_...)."
-            )
+        """With ``token``: the static read-write token. With ``token=""`` and ``store_id``:
+        the store Vercel connected by id, opened with each request's short-lived token."""
+        self._store_id = None
+        if not token and store_id:
+            store_id = store_id.removeprefix("store_")
+            self._store_id = store_id
+        else:
+            store_id, _, secret = token.removeprefix(BLOB_TOKEN_PREFIX).partition("_")
+            if not token.startswith(BLOB_TOKEN_PREFIX) or not store_id or not secret:
+                raise ValueError(
+                    "BLOB_READ_WRITE_TOKEN does not look like a Vercel Blob read-write token "
+                    "(vercel_blob_rw_...)."
+                )
         self._token = token
         self._api = api.rstrip("/")
         # read_base is only for tests; the real address is fixed by the store id in the token.
@@ -111,6 +135,11 @@ class BlobStore:
 
     async def _request(self, method: str, url: str, what: str, **kwargs) -> tuple[int, str]:
         headers = {"Authorization": f"Bearer {self._token}", **kwargs.pop("headers", {})}
+        if self._store_id:  # the request's short-lived token, plus which store it is for
+            headers["Authorization"] = f"Bearer {_oidc_token()}"
+            if "x-api-version" in headers:
+                headers["x-api-version"] = OIDC_API_VERSION
+                headers["x-vercel-blob-store-id"] = self._store_id
         failure = None
         try:
             async with new_session(timeout=BLOB_TIMEOUT) as http:
@@ -202,10 +231,14 @@ class FileDoc:
 def open_settings(config: Config) -> FileDoc | BlobStore:
     """Where the self-setup server keeps its settings: next to the session, same privacy."""
     if config.session_store == VERCEL_BLOB:
-        if not config.blob_token:
-            raise ValueError("The settings need BLOB_READ_WRITE_TOKEN, like the session.")
+        if not (config.blob_token or config.blob_store_id):
+            raise ValueError("The settings need a connected Blob store, like the session.")
         return BlobStore(
-            config.blob_token, config.blob_api, config.blob_read_base, SETTINGS_PATHNAME
+            config.blob_token or "",
+            config.blob_api,
+            config.blob_read_base,
+            SETTINGS_PATHNAME,
+            store_id=config.blob_store_id,
         )
     return FileDoc(config.token_file.with_name("settings.json"))
 
@@ -213,10 +246,15 @@ def open_settings(config: Config) -> FileDoc | BlobStore:
 def open_store(config: Config) -> FileStore | BlobStore:
     """The store NANIT_SESSION_STORE names: the local file unless it says vercel-blob."""
     if config.session_store == VERCEL_BLOB:
-        if not config.blob_token:
+        if not (config.blob_token or config.blob_store_id):
             raise ValueError(
                 "NANIT_SESSION_STORE=vercel-blob needs BLOB_READ_WRITE_TOKEN "
                 "(from the Blob store's page in the Vercel dashboard)."
             )
-        return BlobStore(config.blob_token, config.blob_api, config.blob_read_base)
+        return BlobStore(
+            config.blob_token or "",
+            config.blob_api,
+            config.blob_read_base,
+            store_id=config.blob_store_id,
+        )
     return FileStore(config.token_file)

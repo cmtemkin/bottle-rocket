@@ -38,6 +38,9 @@ class Config:
     # Where the session is kept: "file" (token_file) or "vercel-blob" (see stores.py).
     session_store: str = "file"
     blob_token: str | None = field(default=None, repr=False)
+    # Set by Vercel when a Blob store is connected without a static token (the Deploy button
+    # does this): the store is then opened with the short-lived token Vercel gives each request.
+    blob_store_id: str | None = None
     blob_api: str = DEFAULT_BLOB_API  # only tests change these two
     blob_read_base: str | None = None
 
@@ -100,6 +103,7 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         mcp_secret=get("NANIT_MCP_SECRET"),
         session_store=session_store,
         blob_token=get("BLOB_READ_WRITE_TOKEN"),
+        blob_store_id=get("BLOB_STORE_ID"),
         blob_api=(get("NANIT_BLOB_API") or DEFAULT_BLOB_API).rstrip("/"),
         blob_read_base=get("NANIT_BLOB_READ_BASE"),
     )

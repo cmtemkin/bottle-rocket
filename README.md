@@ -17,8 +17,9 @@ You need a Nanit account that can add care logs, and a free [GitHub](https://git
 account.
 
 1. **Make your copy.** Click the button and sign in to Vercel with GitHub (the free "Hobby"
-   plan is enough). Keep the suggested settings and press **Deploy**. It also creates the
-   private storage your copy needs.
+   plan is enough). Press **Create**, then **Add** next to "Blob Store" and **Create Blob
+   Store** (leave it on Private: that is where your copy keeps your Nanit sign-in), then
+   **Deploy**. Vercel may ask you to confirm it is you along the way.
 
    [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fcmtemkin%2Fbottle-rocket&project-name=bottle-rocket&repository-name=bottle-rocket&stores=%5B%7B%22type%22%3A%22blob%22%2C%22access%22%3A%22private%22%7D%5D)
 

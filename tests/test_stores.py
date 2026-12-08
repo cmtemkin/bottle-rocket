@@ -302,3 +302,26 @@ def test_login_and_service_keep_the_session_in_the_blob(tmp_path):
             assert await auth.logout(config) is True and blob.blobs == {}
 
     asyncio.run(main())
+
+
+def test_blob_store_connected_by_id_uses_the_requests_short_lived_token():
+    """The Deploy button connects the store with BLOB_STORE_ID and no static token."""
+    from nanit_logger.stores import request_oidc_token
+
+    async def test():
+        fake = FakeBlob()
+        async with serve_blob(fake) as (api, read_base):
+            store = BlobStore("", api, read_base, store_id="store_AbC123")
+            with pytest.raises(SessionStoreError, match="no Vercel token"):
+                await store.read_text()
+            request_oidc_token.set(BLOB_TOKEN)  # the fake accepts this bearer
+            await store.write_text("hello")
+            assert await store.read_text() == "hello"
+            put = next(h for m, _p, _q, h in fake.requests if m == "PUT")
+            assert put["x-vercel-blob-store-id"] == "AbC123" and put["x-api-version"] == "13"
+            get = next(h for m, _p, _q, h in fake.requests if m == "GET")
+            assert "x-vercel-blob-store-id" not in get
+
+    asyncio.run(test())
+    env = {"NANIT_ENV_FILE": "/nonexistent", "NANIT_SESSION_STORE": "vercel-blob", "BLOB_STORE_ID": "store_AbC123"}
+    assert isinstance(open_store(load_config(env)), BlobStore)
