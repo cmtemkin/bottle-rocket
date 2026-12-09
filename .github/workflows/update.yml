@@ -23,12 +23,17 @@ jobs:
           # Workflow files cannot be changed from a workflow, so this folder is left as it is.
           rsync -a --delete --exclude .git --exclude .github "$RUNNER_TEMP/latest/" ./
       - name: Save it
+        env:
+          ACTOR: ${{ github.actor }}
+          ACTOR_ID: ${{ github.actor_id }}
         run: |
           git add -A
           if git diff --cached --quiet; then
             echo "Already up to date." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          git -c user.name="Bottle Rocket update" -c user.email="actions@users.noreply.github.com" commit -q -m "Update to the latest Bottle Rocket"
+          # Saved under the name of whoever pressed the button: Vercel only deploys changes
+          # made by the owner of the project, and refuses ones from a robot account.
+          git -c user.name="$ACTOR" -c user.email="$ACTOR_ID+$ACTOR@users.noreply.github.com" commit -q -m "Update to the latest Bottle Rocket"
           git push
           echo "Updated. Vercel is redeploying your copy now (about a minute)." >> "$GITHUB_STEP_SUMMARY"
