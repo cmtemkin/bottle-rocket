@@ -478,17 +478,41 @@ def test_sleep_solids_and_medication_reach_nanit_and_read_back(tmp_path):
     fake = FakeNanit()
 
     async def body(svc):
-        return [
+        listed = await svc.medications()
+        tylenol = next(m for m in listed if m.name == "Tylenol")
+        dose = Medication(
+            at=AT, name=tylenol.name, medication_id=tylenol.id, amount=2.5, unit="ml", note="TEST"
+        )
+        return listed, [
             await svc.log(Sleep(at=AT, duration_s=1800, note="TEST")),
-            await svc.log(Solids(at=AT, food="oatmeal", note="TEST")),
-            await svc.log(Medication(at=AT, name="Tylenol", dose="2.5 ml", note="TEST")),
+            await svc.log(Solids(at=AT, food="oatmeal", reaction="liked", note="TEST")),
+            await svc.log(dose),
         ]
 
-    sleep, solids, medication = run(tmp_path, fake, body)
+    listed, (sleep, solids, medication) = run(tmp_path, fake, body)
+    assert {m.id for m in listed} == {"tylenol", "motrin", "gripe_water"}
+    assert listed[0].active_ingredient and not listed[0].is_custom
     assert (sleep.entry.type, sleep.entry.duration_s) == ("sleep", 1800)
-    assert (solids.entry.type, solids.entry.comment) == ("solids", "oatmeal; TEST")
+    assert (solids.entry.comment, solids.entry.reaction) == ("oatmeal; TEST", "liked")
     assert medication.entry.medication_name == "Tylenol"
-    assert medication.entry.comment == "2.5 ml; TEST"
+    assert (medication.entry.dose_amount, medication.entry.dose_unit) == (2.5, "ml")
+
+
+def test_a_custom_medication_is_created_then_usable(tmp_path):
+    from nanit_logger.models import Medication
+
+    fake = FakeNanit()
+
+    async def body(svc):
+        made = await svc.create_medication("Iron syrup")
+        logged = await svc.log(Medication(at=AT, name=made.name, medication_id=made.id))
+        return made, logged, await svc.medications()
+
+    made, logged, listed = run(tmp_path, fake, body)
+    assert made.id.startswith("cmed_") and made.is_custom and made.name == "Iron syrup"
+    assert logged.entry.medication_name == "Iron syrup"
+    assert any(m.id == made.id and m.is_custom for m in listed)
+    assert fake.calls("/babies/baby-1/diary/medications") == [{"name": "Iron syrup"}]
 
 
 def test_a_medication_nanit_does_not_know_is_its_own_error(tmp_path):
@@ -496,6 +520,7 @@ def test_a_medication_nanit_does_not_know_is_its_own_error(tmp_path):
     from nanit_logger.models import Medication
 
     fake = FakeNanit()
+    request = Medication(at=AT, name="Vitamin D", medication_id="vitamin_d")
     with pytest.raises(UnknownMedication) as info:
-        run(tmp_path, fake, lambda svc: svc.log(Medication(at=AT, name="Vitamin D")))
+        run(tmp_path, fake, lambda svc: svc.log(request))
     assert "unknown medication_id [vitamin_d]" in info.value.detail

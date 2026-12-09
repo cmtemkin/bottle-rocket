@@ -14,7 +14,7 @@ from . import diary_api, tokens
 from .api import NanitApi
 from .config import Config
 from .errors import ApiError, AuthError, BabyNotFound, WriteRejected
-from .models import Baby, Entry, WireRequest, WriteRequest, WriteResult
+from .models import Baby, Entry, MedicationInfo, WireRequest, WriteRequest, WriteResult
 from .net import new_session
 from .stores import open_store
 
@@ -125,6 +125,18 @@ class NanitService:
         if not babies:
             raise BabyNotFound("No babies on this Nanit account")
         raise BabyNotFound("Several babies on this account: set NANIT_BABY")
+
+    async def medications(self, baby: str | None = None) -> list[MedicationInfo]:
+        """The baby's medication list: Nanit's catalogue plus the family's custom ones."""
+        chosen = await self.baby(baby)
+        return await self._call(lambda token: self.api.get_medications(token, chosen.uid))
+
+    async def create_medication(self, name: str, baby: str | None = None) -> MedicationInfo:
+        """Add a custom medication to the baby's list. It cannot be removed from here."""
+        chosen = await self.baby(baby)
+        return await self._call(
+            lambda token: diary_api.create_medication(self.api, token, chosen.uid, name)
+        )
 
     async def entries(self, start: datetime, end: datetime, baby: str | None = None) -> list[Entry]:
         """Calendar entries with ``start <= time <= end``, oldest first.

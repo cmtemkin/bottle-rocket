@@ -28,6 +28,7 @@ from nanit_logger.config import load_config
 EMAIL = "parent@example.com"
 PASSWORD = "correct horse"
 MFA_CODE = "123456"
+INGREDIENTS = {"tylenol": "Acetaminophen (paracetamol)", "motrin": "Ibuprofen"}
 MFA_TOKEN = "mfa-token-abc"
 
 
@@ -57,6 +58,9 @@ class FakeNanit:
     create_text: str = ""
     delete_status: int | None = None  # force this status from delete (nothing is removed)
     delete_removes: bool = True  # False: answers 204 but keeps the entry
+    medications: dict[str, str] = field(
+        default_factory=lambda: {"tylenol": "Tylenol", "motrin": "Motrin", "gripe_water": "Gripe Water"}
+    )  # id -> name, like the real list
     _counter: int = 0
 
     def issue(self) -> dict[str, str]:
@@ -143,13 +147,22 @@ class FakeNanit:
                 '["clojure.core/contains?", "%", "duration"]]}]}}',
             )
         if body["type"] == "medication":
-            known = {"tylenol": "Tylenol", "motrin": "Motrin", "gripe_water": "Gripe Water"}
             given = body.get("medication_id")
-            if given not in known:  # as real Nanit answered on 2026-12-08
+            if given not in self.medications:  # as real Nanit answered on 2026-12-08
                 return web.Response(
                     status=422, text='{"message": {"error": "unknown medication_id [%s]"}}' % given
                 )
-            body = {**body, "medication_name": known[given], "is_custom": False}
+            if body.get("unit") not in (None, "ml", "drops", "tsp", "oz", "tablet", "application", "spray"):
+                return web.Response(
+                    status=422,
+                    text='{"message": {"problems": [{"path": ["unit"], '
+                    '"pred": "diary.web.schemas.logs/medication-units"}]}}',
+                )
+            body = {
+                **body,
+                "medication_name": self.medications[given],
+                "is_custom": given.startswith("cmed_"),
+            }
         if not isinstance(body.get("time"), int):
             return web.Response(
                 status=422, text='{"message": "val: {} fails spec: :log/entry predicate: time"}'
@@ -178,6 +191,34 @@ class FakeNanit:
         self.calendar.setdefault(uid, []).append(row)
         answer = {"diary_log": row} if self.create_returns_uid else {"ok": True}
         return web.json_response(answer, status=201)
+
+    async def get_medications(self, request: web.Request) -> web.Response:
+        if not self._authorized(request):
+            return web.json_response({"message": "unauthorized"}, status=401)
+        rows = [
+            {"id": key, "name": name, "category": None, "active_ingredient": INGREDIENTS.get(key),
+             "is_custom": key.startswith("cmed_"), "last_dose_at": None}
+            for key, name in self.medications.items()
+        ]  # fmt: skip
+        return web.json_response({"medications": rows})
+
+    async def create_medication(self, request: web.Request) -> web.Response:
+        uid = request.match_info["uid"]
+        body = await request.json()
+        self.requests.append(("POST", f"/babies/{uid}/diary/medications", body))
+        if not self._authorized(request):
+            return web.json_response({"message": "unauthorized"}, status=401)
+        if "name" not in body:  # as real Nanit answered an empty body on 2026-12-08
+            return web.Response(
+                status=422,
+                text='{"message": {"problems": [{"pred": ["clojure.core/fn", ["%"], '
+                '["clojure.core/contains?", "%", "name"]]}]}}',
+            )
+        key = f"cmed_{len(self.medications) + 1}"
+        self.medications[key] = body["name"]
+        row = {"id": key, "name": body["name"], "category": None, "is_custom": True,
+               "active_ingredient": None, "last_dose_at": None}  # fmt: skip
+        return web.json_response({"medication": row}, status=201)
 
     async def delete_log(self, request: web.Request) -> web.Response:
         uid, log_uid = request.match_info["uid"], request.match_info["log_uid"]
@@ -212,6 +253,8 @@ async def serve(fake: FakeNanit):
     app.router.add_get("/babies", fake.get_babies)
     app.router.add_get("/babies/{uid}/calendar", fake.get_calendar)
     app.router.add_post("/babies/{uid}/diary/logs", fake.create_log)
+    app.router.add_get("/babies/{uid}/diary/medications", fake.get_medications)
+    app.router.add_post("/babies/{uid}/diary/medications", fake.create_medication)
     app.router.add_delete("/babies/{uid}/diary/logs/{log_uid}", fake.delete_log)
     app.router.add_route("*", "/{tail:.*}", fake.echo)
     runner = web.AppRunner(app)

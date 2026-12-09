@@ -7,6 +7,7 @@ dicts or strings. ``mcp_server.py`` registers them as MCP tools; ``server.py`` r
 
 import logging
 import math
+import re
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -25,7 +26,7 @@ from .errors import (
     WriteRejected,
     WriteUnconfirmed,
 )
-from .diary_api import KNOWN_MEDICATIONS, medication_id
+from .diary_api import MEDICATION_UNITS, SOLIDS_REACTIONS
 from .export import entry_fields, to_csv, to_json
 from .models import (
     DIAPER_TO_NANIT,
@@ -34,6 +35,7 @@ from .models import (
     DiaperChange,
     Entry,
     Medication,
+    MedicationInfo,
     Nursing,
     Pumping,
     Sleep,
@@ -58,7 +60,8 @@ MAX_NOTE_CHARS = 200
 MAX_SLEEP_S = 24 * 3600
 MAX_FOOD_CHARS = 100
 MAX_MEDICATION_CHARS = 40
-MAX_DOSE_CHARS = 40
+MAX_DOSE = 1000
+MAX_NAMES_SHOWN = 8
 FUTURE_ALLOWANCE = timedelta(minutes=2)  # how far past "now" a nursing session may end
 NOTHING_LOGGED = "Nothing was logged."
 NOTHING_DELETED = "Nothing was deleted."
@@ -87,11 +90,7 @@ def explain_error(exc: Exception, *, after: str = "") -> tuple[int, str]:
         return 503, "The Nanit session has expired. Sign in again: on this server's home page, or with nanit login on the Mac."
     if isinstance(exc, UnknownMedication):
         log.warning("Nanit rejected a write: HTTP %s: %s", exc.status, exc.detail)
-        known = ", ".join(KNOWN_MEDICATIONS.values())
-        return 422, (
-            f"Nanit does not know that medication.{tail} Names known to work: {known}. "
-            "Anything else has to be logged in the Nanit app."
-        )
+        return 422, f"Nanit does not know that medication.{tail} Trying again will not help."
     if isinstance(exc, WriteRejected):
         log.warning("Nanit rejected a write: HTTP %s: %s", exc.status, exc.detail)
         # Said plainly so an assistant does not keep retrying variations of the same entry.
@@ -267,8 +266,12 @@ async def write_entry(
     test: bool = False,
     note: str | None = None,
     now: datetime,
+    svc: Any = None,
 ) -> dict[str, Any]:
-    """Send one request to Nanit (unless dry_run) and return the confirmation payload."""
+    """Send one request to Nanit (unless dry_run) and return the confirmation payload.
+
+    ``svc`` is an already open service, for a tool that had to ask Nanit something first.
+    """
     if note is not None and not isinstance(note, str):
         raise ToolInputError("note must be text.")
     if note and len(note.strip()) > MAX_NOTE_CHARS:
@@ -277,8 +280,11 @@ async def write_entry(
         request = replace(request, note=note_for(note, test))
     # Built before the write so nothing can fail after Nanit has accepted the entry.
     message = confirmation(request, config.tz, dry_run=dry_run, now=now)
-    async with service_factory(config) as svc:
+    if svc is not None:
         result = await svc.log(request, dry_run=dry_run)
+    else:
+        async with service_factory(config) as opened:
+            result = await opened.log(request, dry_run=dry_run)
     return {"ok": True, "message": message, "entry_id": result.entry_uid, "dry_run": dry_run}
 
 
@@ -519,21 +525,60 @@ async def log_solids(
     dry_run: bool = False,
     test: bool = False,
     note: str | None = None,
+    reaction: str | None = None,
     *,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     now = now or datetime.now(config.tz)
-    request = Solids(at=_when(at, now, config) or now, food=_text(food, "food", MAX_FOOD_CHARS))
+    if reaction is not None and reaction not in SOLIDS_REACTIONS:
+        raise ToolInputError('reaction must be "liked", "disliked" or "allergic" (or left out).')
+    request = Solids(
+        at=_when(at, now, config) or now,
+        food=_text(food, "food", MAX_FOOD_CHARS),
+        reaction=reaction,
+    )
     return await write_entry(
         config, service_factory, request, dry_run=dry_run, test=test, note=note, now=now
     )
+
+
+def _words(text: str) -> list[str]:
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).split()
+
+
+def match_medications(said: str, listed: list[MedicationInfo]) -> list[MedicationInfo]:
+    """The medications ``said`` could mean. One exact name (or id) wins outright; otherwise
+    every medication whose name or active ingredient has a word starting with each word said,
+    so "vitamin d" finds the vitamin D drops and "ibuprofen" finds Advil and Motrin."""
+    wanted = _words(said)
+    if not wanted:
+        return []
+    exact = [m for m in listed if wanted in (_words(m.name), _words(m.id))]
+    if exact:
+        return exact[:1]
+    return [
+        m
+        for m in listed
+        if all(
+            any(have.startswith(word) for have in _words(f"{m.name} {m.active_ingredient or ''}"))
+            for word in wanted
+        )
+    ]
+
+
+def _names(medications: list[MedicationInfo]) -> str:
+    shown = ", ".join(m.name for m in medications[:MAX_NAMES_SHOWN])
+    more = len(medications) - MAX_NAMES_SHOWN
+    return f"{shown} and {more} more" if more > 0 else shown
 
 
 async def log_medication(
     config: Config,
     service_factory: Callable,
     name: str,
-    dose: str | None = None,
+    amount: float | None = None,
+    unit: str | None = None,
+    create_custom: bool = False,
     at: str | None = None,
     dry_run: bool = False,
     test: bool = False,
@@ -543,16 +588,52 @@ async def log_medication(
 ) -> dict[str, Any]:
     now = now or datetime.now(config.tz)
     name = _text(name, "name", MAX_MEDICATION_CHARS, required=True)
-    if not medication_id(name):
+    if not _words(name):
         raise ToolInputError("name must be the medication's name, for example Tylenol.")
-    # Say the name Nanit will show: "acetaminophen" is stored, and confirmed, as Tylenol.
-    name = KNOWN_MEDICATIONS.get(medication_id(name), name)
-    request = Medication(
-        at=_when(at, now, config) or now, name=name, dose=_text(dose, "dose", MAX_DOSE_CHARS)
-    )
-    return await write_entry(
-        config, service_factory, request, dry_run=dry_run, test=test, note=note, now=now
-    )
+    if unit is not None and unit not in MEDICATION_UNITS:
+        raise ToolInputError(
+            f"unit must be one of: {', '.join(MEDICATION_UNITS)}. Nanit takes no other unit "
+            "(not mg): leave amount and unit out and put the dose in the note instead."
+        )
+    if amount is not None:
+        amount = _number(amount, "amount", MAX_DOSE, f" {unit or ''}".rstrip())
+        if unit is None:
+            raise ToolInputError(f"Give the unit of the amount: {', '.join(MEDICATION_UNITS)}.")
+    elif unit is not None:
+        raise ToolInputError("unit was given without an amount.")
+    when = _when(at, now, config) or now
+    async with service_factory(config) as svc:
+        matches = match_medications(name, await svc.medications())
+        added = ""
+        if len(matches) == 1:
+            chosen = matches[0]
+        elif not create_custom:
+            if matches:
+                raise ToolInputError(
+                    f"Nanit lists several medications for {name!r}: {_names(matches)}. Ask the "
+                    f"person which one. {NOTHING_LOGGED}"
+                )
+            raise ToolInputError(
+                f"Nanit has no medication called {name!r}. {NOTHING_LOGGED} Ask the person "
+                "whether to add it to Nanit as a custom medication; if they say yes, call "
+                "again with create_custom=true."
+            )
+        elif dry_run:
+            chosen = MedicationInfo(id="(new)", name=name, is_custom=True)
+            added = f" It would first add {name} to Nanit as a custom medication."
+        else:
+            chosen = await svc.create_medication(name)
+            added = f" Added {chosen.name} to Nanit as a custom medication."
+        request = Medication(
+            at=when, name=chosen.name, medication_id=chosen.id, amount=amount, unit=unit
+        )
+        result = await write_entry(
+            config, service_factory, request,
+            dry_run=dry_run, test=test, note=note, now=now, svc=svc,
+        )  # fmt: skip
+    result["message"] += added
+    result["medication"] = chosen.name
+    return result
 
 
 async def delete_log(

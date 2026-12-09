@@ -126,18 +126,24 @@ DESCRIPTIONS = {
     "log_solids": (
         "Log one meal of solid food. " + REAL + "`food` is optional free text with what was "
         "eaten and how much, in the person's words ('half a banana', 'oatmeal, 2 spoons'); "
-        "Nanit stores it as the entry's note. Do not guess a food: leave it out if none was said. " + AT + DRY_RUN
-        + "Returns a confirmation sentence and the entry_id."
+        "Nanit stores it as the entry's note. Do not guess a food: leave it out if none was said. "
+        "`reaction` is optional and only when the person said it: 'liked', 'disliked' or "
+        "'allergic'. " + AT + DRY_RUN + "Returns a confirmation sentence and the entry_id."
     ),
     "log_medication": (
         "Log one dose of a medication. " + REAL + ASK.format(what="which medication")
-        + "`name` is the medication as the person said it. Nanit only accepts medications it "
-        "knows; known to work: Tylenol, Motrin, Advil, Gripe Water, Benadryl, Zyrtec, "
-        "Amoxicillin, Mylicon (acetaminophen, ibuprofen and simethicone are logged as Tylenol, "
-        "Motrin and Mylicon). Another name is tried as given and refused if Nanit does not know "
-        "it: then say so, do not substitute a different medication. `dose` is optional free "
-        "text exactly as said ('2.5 ml'); never work out or suggest a dose. " + AT + DRY_RUN
-        + "Returns a confirmation sentence and the entry_id."
+        + "`name` is the medication as the person said it. It is looked up in the baby's "
+        "medication list in Nanit (about 100 common infant medications such as Tylenol, Motrin, "
+        "Mylicon, Vitamin D drops, plus the family's own custom ones), by name or active "
+        "ingredient. If several match (for 'ibuprofen': Advil, Motrin, ...) the tool lists them: "
+        "ask the person which one, never pick for them. If none matches, ask the person "
+        "whether to add it as a custom medication, and only after a yes call again with "
+        "create_custom=true; a custom medication stays in the family's Nanit list and cannot "
+        "be removed from here. `amount` and `unit` are the dose exactly as said; unit is one of "
+        "ml, drops, tsp, oz, tablet, application, spray. Nanit takes no other unit: for mg or "
+        "anything else leave both out and put the dose in `note`. Never work out, convert or "
+        "suggest a dose. " + AT + DRY_RUN + "Returns a confirmation sentence, the entry_id and "
+        "the medication name Nanit stored."
     ),
     "delete_log": (
         "Delete one entry from the family's real Nanit account by its id. The id must come from "
@@ -309,6 +315,10 @@ def build_server(config: Config, service_factory: Callable = NanitService):
     @server.tool(name="log_solids", description=DESCRIPTIONS["log_solids"], annotations=writes)
     async def log_solids_tool(
         food: Annotated[str | None, Field(description="What was eaten, in the person's words.")] = None,
+        reaction: Annotated[
+            Literal["liked", "disliked", "allergic"] | None,
+            Field(description="How the baby took it, only if said."),
+        ] = None,
         at: Annotated[str | None, Field(description="When it happened; omit for now.")] = None,
         dry_run: Annotated[bool, Field(description="True: send nothing to Nanit.")] = False,
         test: Annotated[bool, Field(description="True: tag the entry with the note TEST.")] = False,
@@ -316,7 +326,7 @@ def build_server(config: Config, service_factory: Callable = NanitService):
     ) -> dict[str, Any]:
         return await run_tool(
             "log_solids",
-            log_solids(config, service_factory, food, at, dry_run, test, note),
+            log_solids(config, service_factory, food, at, dry_run, test, note, reaction),
             NOTHING_LOGGED,
         )
 
@@ -325,7 +335,15 @@ def build_server(config: Config, service_factory: Callable = NanitService):
     )
     async def log_medication_tool(
         name: Annotated[str, Field(description="The medication, as the person said it.")],
-        dose: Annotated[str | None, Field(description="The dose exactly as said, e.g. '2.5 ml'.")] = None,
+        amount: Annotated[float | None, Field(description="The dose amount, exactly as said.")] = None,
+        unit: Annotated[
+            Literal["ml", "drops", "tsp", "oz", "tablet", "application", "spray"] | None,
+            Field(description="Unit of the amount."),
+        ] = None,
+        create_custom: Annotated[
+            bool,
+            Field(description="True only after the person agreed to add a new custom medication."),
+        ] = False,
         at: Annotated[str | None, Field(description="When it was given; omit for now.")] = None,
         dry_run: Annotated[bool, Field(description="True: send nothing to Nanit.")] = False,
         test: Annotated[bool, Field(description="True: tag the entry with the note TEST.")] = False,
@@ -333,7 +351,9 @@ def build_server(config: Config, service_factory: Callable = NanitService):
     ) -> dict[str, Any]:
         return await run_tool(
             "log_medication",
-            log_medication(config, service_factory, name, dose, at, dry_run, test, note),
+            log_medication(
+                config, service_factory, name, amount, unit, create_custom, at, dry_run, test, note
+            ),
             NOTHING_LOGGED,
         )
 

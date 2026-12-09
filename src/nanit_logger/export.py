@@ -16,13 +16,13 @@ from .models import (
     TYPE_PUMPING,
     Entry,
 )
-from .phrases import SLEEP_TYPES
+from .phrases import SLEEP_TYPES, format_dose
 from .units import OZ_TO_ML
 
 COLUMNS = [
     "date", "time", "type", "diaper", "bottle_oz", "bottle_ml", "nursing_left_min",
     "nursing_right_min", "nursing_total_min", "pumped_left_ml", "pumped_right_ml",
-    "duration_min", "end_time", "medication", "note", "logged_by", "time_utc", "uid",
+    "duration_min", "end_time", "medication", "dose", "note", "logged_by", "time_utc", "uid",
 ]  # fmt: skip
 
 _FRIENDLY = {
@@ -80,6 +80,7 @@ def entry_fields(entry: Entry, tz: tzinfo) -> dict[str, Any]:
             entry.end_time.astimezone(tz).isoformat(timespec="seconds") if entry.end_time else None
         ),
         "medication": entry.medication_name,
+        "dose": format_dose(entry.dose_amount, entry.dose_unit) or None,
         "note": entry.comment,
         "logged_by": entry.logged_by,
         "time_utc": entry.time.astimezone(UTC).isoformat(timespec="seconds"),

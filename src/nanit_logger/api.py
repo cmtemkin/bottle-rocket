@@ -23,7 +23,7 @@ from typing import Any, NamedTuple
 import aiohttp
 
 from .errors import ApiError, AuthError, MfaRequired
-from .models import Baby, Entry
+from .models import Baby, Entry, MedicationInfo
 
 # Headers required by the Nanit API (upstream: NANIT_API_HEADERS). The API rejects requests
 # without nanit-api-version (especially with MFA on) and may reject a non-mobile User-Agent.
@@ -162,9 +162,27 @@ def parse_entry(row: Any, baby_uid: str) -> Entry | None:
         duration_s=_measurement(row, "duration", MAX_DURATION_S),
         end_time=end if end is not None and end >= time else None,
         medication_name=clean_text(row.get("medication_name"), _MAX_NAME_LENGTH),
+        dose_amount=_measurement(row, "amount", MAX_AMOUNT_ML) if kind == "medication" else None,
+        dose_unit=_token(row.get("unit")) if kind == "medication" else None,
+        reaction=_token(row.get("reaction")) if kind == "solids" else None,
         comment=clean_text(row.get("comment"), _MAX_COMMENT_LENGTH),
         logged_by=clean_text(user.get("name"), _MAX_NAME_LENGTH),
         raw=row,
+    )
+
+
+def parse_medication(row: Any) -> MedicationInfo | None:
+    """One row of GET /babies/{uid}/diary/medications, or None when it has no id or name."""
+    if not isinstance(row, dict):
+        return None
+    identifier, name = row.get("id"), clean_text(row.get("name"), _MAX_NAME_LENGTH)
+    if not isinstance(identifier, str) or not identifier or not name:
+        return None
+    return MedicationInfo(
+        id=identifier,
+        name=name,
+        active_ingredient=clean_text(row.get("active_ingredient"), _MAX_NAME_LENGTH),
+        is_custom=row.get("is_custom") is True,
     )
 
 
@@ -257,6 +275,22 @@ class NanitApi:
         if status == 401:
             raise AuthError("Access token invalid")
         return status, text[:MAX_RESPONSE_TEXT]
+
+    async def get_medications(self, access_token: str, baby_uid: str) -> list[MedicationInfo]:
+        """The baby's medication list: Nanit's catalogue plus the family's custom ones.
+
+        GET /babies/{uid}/diary/medications, first seen working on 2026-12-08 (98 rows, each
+        with id, name, category, active_ingredient, is_custom, last_dose_at).
+        """
+        status, body = await self._send(
+            "GET", f"/babies/{baby_uid}/diary/medications", "medications", access_token=access_token
+        )
+        if status == 401:
+            raise AuthError("Access token invalid")
+        rows = body.get("medications") if isinstance(body, dict) else None
+        if status != 200 or not isinstance(rows, list):
+            raise ApiError(f"Nanit medication list failed with HTTP {status}")
+        return [m for m in map(parse_medication, rows) if m is not None]
 
     async def _login_request(self, data: dict[str, str], rejected: str) -> TokenPair:
         status, body = await self._send("POST", "/login", "login", json=data)

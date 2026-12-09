@@ -20,9 +20,12 @@ WHAT NANIT ACCEPTED (2026-12-07 and 2026-12-08):
     pumping  {"type": "pumping", "time": <unix s>, "duration": <s>, "left_amount": <ml>,
               "right_amount": <ml>, "comment": "..."}  (any one of the three is enough)
     sleep    {"type": "sleep", "time": <unix s, fell asleep>, "duration": <s>, "comment": "..."}
-    solids   {"type": "solids", "time": <unix s>, "comment": "..."}
+    solids   {"type": "solids", "time": <unix s>, "reaction": "liked" | "disliked" |
+              "allergic" (optional), "comment": "..."}
     medication {"type": "medication", "time": <unix s>, "medication_id": "tylenol",
-              "comment": "..."}
+              "amount": <number> (optional), "unit": "ml" | ... (optional), "comment": "..."}
+  Custom medication: POST /babies/{baby_uid}/diary/medications {"name": "..."}, answer HTTP 201
+      {"medication": {"id": "cmed_<uuid>", "name": ..., "is_custom": true, ...}}
   Delete: DELETE /babies/{baby_uid}/diary/logs/{uid}, answer HTTP 200 with the deleted row
       under "diary_log".
   A body Nanit dislikes gets HTTP 422 with a clojure.spec message naming the problem. A
@@ -61,18 +64,31 @@ STATUS:
                                   it); Nanit answers with end_time = time + duration. 0 s
                                   and a start 25 hours back were accepted. The camera's own
                                   entries are a different type (auto_sleep) and are not written
-    solids body                   confirmed 2026-12-08 with only type, time and comment. No
-                                  other field is known (a 422 only names REQUIRED fields), so
-                                  the food goes into the comment
+    solids body                   confirmed 2026-12-08 with only type, time and comment.
+                                  "reaction" is optional: "liked", "disliked" or "allergic"
+                                  ("liked" was stored). "foods" exists too: a list of
+                                  {"id": ...} objects; where the ids come from is NOT known
+                                  ({"id": "banana"} was stored but may not be a food the app
+                                  can show), so the food goes into the comment. Refused as
+                                  unsupported: food, food_name, name, amount, unit, quantity
     medication body               confirmed 2026-12-08: "medication_id" is required and must
-                                  be a string Nanit knows, else 422 "unknown medication_id [x]".
-                                  Ids are lower case ("Tylenol" was refused). Accepted that
-                                  day: tylenol, motrin, advil, gripe_water, benadryl, zyrtec,
-                                  amoxicillin, mylicon. Refused: acetaminophen, ibuprofen,
-                                  simethicone, vitamin_d, probiotics, other. Nanit answers
-                                  with medication_name and is_custom. No dose field is known,
-                                  so the dose goes into the comment. Where the app keeps
-                                  custom medications is NOT known (that would be a new endpoint)
+                                  be in the baby's medication list (api.get_medications),
+                                  else 422 "unknown medication_id [x]". Ids are lower case.
+                                  "amount" (a number) and "unit" are optional; units Nanit
+                                  accepted: ml, drops, tsp, oz, tablet, application, spray.
+                                  Refused: mg, g, mcg, iu, puff, pill, dose, suppository.
+                                  Refused as unsupported fields: dose, dosage, dose_amount,
+                                  dose_unit, quantity, name, medication_name, is_custom
+    custom medication             confirmed 2026-12-08: POST .../diary/medications with only
+                                  "name" (422 without it) answers 201 with a "cmed_" id that
+                                  a medication entry then accepts. NO way to delete or rename
+                                  one was found (GET, PUT, PATCH and DELETE on
+                                  .../diary/medications/{id} all answer 404), so one made by
+                                  mistake stays in the list until removed in the Nanit app
+    sleep extras                  refused as unsupported: end_time, name, sleep_type, location
+    unsupported fields            Nanit names them: 422 "unsupported-fields [type=...]
+                                  [fields=#{...}]". Sending a guess next to known-good fields
+                                  is how the optional fields above were found
     other entry types             not built, not tried
 """
 
@@ -96,6 +112,7 @@ from .models import (
     BottleFeed,
     DiaperChange,
     Medication,
+    MedicationInfo,
     Nursing,
     Pumping,
     Sleep,
@@ -118,35 +135,9 @@ _FORBIDDEN = (
 )
 
 
-# Medication ids Nanit accepted on 2026-12-08, with the name it showed for each.
-KNOWN_MEDICATIONS = {
-    "tylenol": "Tylenol",
-    "motrin": "Motrin",
-    "advil": "Advil",
-    "gripe_water": "Gripe Water",
-    "benadryl": "Benadryl",
-    "zyrtec": "Zyrtec",
-    "amoxicillin": "Amoxicillin",
-    "mylicon": "Mylicon",
-}
-# Generic names Nanit refused, mapped to the brand it does know.
-_MEDICATION_ALIASES = {
-    "acetaminophen": "tylenol",
-    "paracetamol": "tylenol",
-    "ibuprofen": "motrin",
-    "simethicone": "mylicon",
-    "gas_drops": "mylicon",
-}
-
-
-def medication_id(name: str) -> str:
-    """Nanit's id for a spoken medication name: "Gripe Water" -> "gripe_water".
-
-    A name that is not in the tables is still tried as lower case with underscores, so a
-    medication Nanit knows and this list does not still works; Nanit refuses the rest.
-    """
-    slug = re.sub(r"[^a-z0-9]+", "_", name.strip().lower()).strip("_")
-    return _MEDICATION_ALIASES.get(slug, slug)
+# Dose units and solids reactions Nanit accepted on 2026-12-08 (see STATUS above).
+MEDICATION_UNITS = ("ml", "drops", "tsp", "oz", "tablet", "application", "spray")
+SOLIDS_REACTIONS = ("liked", "disliked", "allergic")
 
 
 # --- Builders (pure: no network) --------------------------------------------------------
@@ -201,21 +192,38 @@ def build_create(baby_uid: str, request: WriteRequest) -> WireRequest:
         body = {"type": TYPE_SLEEP, "time": time, "duration": int(round(request.duration_s))}
         comment = request.note
     elif isinstance(request, Solids):
-        # No field for the food is known, so it goes into the note.
+        # The food is free text; Nanit's own "foods" field wants ids we cannot look up.
         body = {"type": TYPE_SOLIDS, "time": time}
+        if request.reaction:
+            body["reaction"] = request.reaction
         comment = _comment(request.food, request.note)
     elif isinstance(request, Medication):
-        identifier = medication_id(request.name)
-        if not identifier:
-            raise ValueError("A medication entry needs the medication's name")
-        body = {"type": TYPE_MEDICATION, "time": time, "medication_id": identifier}
-        comment = _comment(request.dose, request.note)  # no dose field is known
+        if not request.medication_id:
+            raise ValueError("A medication entry needs the medication's id")
+        body = {"type": TYPE_MEDICATION, "time": time, "medication_id": request.medication_id}
+        if request.amount is not None:
+            body["amount"] = round(request.amount, 2)
+        if request.unit is not None:
+            if request.unit not in MEDICATION_UNITS:
+                raise ValueError(f"Nanit does not take the unit {request.unit!r}")
+            body["unit"] = request.unit
+        comment = request.note
     else:
         raise TypeError(f"not a write request: {type(request).__name__}")
     # Nanit refuses an entry without the "comment" key (422, seen for nursing on 2026-12-08).
     # The app's own rows carry "" when there is no note, so that is what goes out.
     body["comment"] = comment or ""
     return WireRequest(method="POST", path=f"/babies/{baby_uid}/diary/logs", json=body)
+
+
+def build_create_medication(baby_uid: str, name: str) -> WireRequest:
+    """The request that adds a custom medication to the baby's list. See STATUS above."""
+    name = " ".join(name.split())
+    if not name:
+        raise ValueError("A custom medication needs a name")
+    return WireRequest(
+        method="POST", path=f"/babies/{baby_uid}/diary/medications", json={"name": name}
+    )
 
 
 def build_delete(baby_uid: str, entry_uid: str) -> WireRequest:
@@ -305,3 +313,25 @@ async def delete_entry(api: NanitApi, access_token: str, baby_uid: str, entry_ui
             detail=text,
         )
     raise ApiError(f"Nanit delete entry failed with HTTP {status}")
+
+
+async def create_medication(
+    api: NanitApi, access_token: str, baby_uid: str, name: str
+) -> MedicationInfo:
+    """Add a custom medication to the baby's list and return it with its new id."""
+    wire = build_create_medication(baby_uid, name)
+    status, text = await _send(api, access_token, wire, "custom medication")
+    if status in (200, 201):
+        try:
+            row = json.loads(text).get("medication")
+        except (ValueError, AttributeError):
+            row = None
+        if isinstance(row, dict) and isinstance(row.get("id"), str) and row["id"]:
+            return MedicationInfo(
+                id=row["id"], name=str(row.get("name") or wire.json["name"]), is_custom=True
+            )
+        raise WriteUnconfirmed(
+            _UNCONFIRMED.format(why="no id in the answer", what="custom medication")
+        )
+    _common_rejections(status, text, "custom medication", "build_create_medication")
+    raise ApiError(f"Nanit create medication failed with HTTP {status}")

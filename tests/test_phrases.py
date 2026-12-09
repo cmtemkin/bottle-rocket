@@ -191,5 +191,8 @@ def test_time_ago(delta, expected):
 def test_describe_solids_and_medication():
     assert describe_entry(entry("solids", comment="oatmeal"), TZ, "oz") == 'solids "oatmeal"'
     assert describe_entry(entry("medication", medication_name="Tylenol"), TZ, "oz") == "Tylenol"
+    dosed = entry("medication", medication_name="Tylenol", dose_amount=2.5, dose_unit="ml")
+    assert describe_entry(dosed, TZ, "oz") == "Tylenol, 2.5 ml"
+    assert describe_entry(entry("solids", reaction="liked"), TZ, "oz") == "solids (liked)"
     assert describe_entry(entry("medication"), TZ, "oz") == "medication"
     assert describe_entry(entry("sleep", duration_s=1800), TZ, "oz") == "sleep, 30 min"

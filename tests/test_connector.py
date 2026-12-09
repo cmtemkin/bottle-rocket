@@ -195,9 +195,16 @@ def test_sleep_solids_and_medication_through_the_connector(client, fake):
     for name, arguments in (
         ("log_sleep", {"duration_minutes": 40}),
         ("log_solids", {"food": "oatmeal"}),
-        ("log_medication", {"name": "Tylenol", "dose": "2.5 ml"}),
+        ("log_medication", {"name": "Tylenol", "amount": 2.5, "unit": "ml"}),
     ):
         assert call(client, name, arguments)["isError"] is False, name
     assert [type(r).__name__ for r in fake.logged] == ["Sleep", "Solids", "Medication"]
     recent = call(client, "get_recent_logs", {"hours": 2, "entry_type": "medication"})
     assert recent["isError"] is False
+
+
+def test_an_ambiguous_medication_is_a_tool_error_that_names_the_choices(client, fake):
+    result = call(client, "log_medication", {"name": "ibuprofen"})
+    assert result["isError"] is True
+    assert "Advil, Motrin" in result["content"][0]["text"]
+    assert fake.logged == []

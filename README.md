@@ -54,9 +54,6 @@ account.
   address stays the same, so nothing changes in Claude or ChatGPT.
 - **Only your family can sign in to your copy.** After the first sign-in it accepts only that
   Nanit account, or one that shares the same baby (a changed email, or the other parent).
-- **Ounces or millilitres:** you pick when you sign in. To change it later, open your copy's
-  home page, sign in again and press "Switch to ..." (or pick the other unit as you sign in).
-  You can always say either unit when logging.
 - **Mistakes:** tell the assistant "delete that last entry".
 - **To stop using it,** delete the project in Vercel (Settings → Delete Project) and remove
   the connector from your assistant.
@@ -70,16 +67,58 @@ account.
 | "Wet diaper", "dirty diaper", "dry diaper" | Diaper change |
 | "Pumped 15 minutes, 60 ml left and 45 right" | Pumping |
 | "Napped 40 minutes in the car", "slept from 1:15 to 2:30" | Sleep (the camera still logs crib sleep itself) |
-| "Had half a banana and some oatmeal" | Solids, with the food as the note |
-| "Gave Tylenol, 2.5 ml" | Medication, with the dose as the note |
+| "Had half a banana and some oatmeal, loved it" | Solids, with the food as the note |
+| "Gave Tylenol, 2.5 ml", "one Vitamin D drop" | Medication, with the dose |
 
 You can also ask "when was the last feed?", "how is today going?", ask for an export for the
 pediatrician, or have an entry deleted.
 
-Medications only work for names Nanit itself knows. Known to work: Tylenol, Motrin, Advil,
-Gripe Water, Benadryl, Zyrtec, Amoxicillin and Mylicon. For anything else the assistant will
-tell you Nanit refused it; log that one in the Nanit app. The assistant records the dose you
-say and never suggests one.
+**Medications** come from the same list the Nanit app offers (about 100 common ones, such as
+Tylenol, Motrin, Mylicon and Vitamin D drops) plus any custom ones you have added.
+
+- If what you say matches several ("ibuprofen" is Advil, Motrin and others), the assistant
+  asks which one.
+- If it is not in the list, the assistant asks whether to add it as a custom medication.
+  Say yes only if you mean it: a custom medication stays in your Nanit list, and it can only
+  be removed in the Nanit app.
+- Doses are stored in ml, drops, tsp, oz, tablets, applications or sprays. Nanit does not take
+  mg, so a dose in mg is kept as a note.
+- The assistant records the dose you say. It never works one out or suggests one.
+
+## Change ounces or millilitres
+
+You pick the unit when you first sign in. To change it later:
+
+1. Open your copy's home page (the address ending in `.vercel.app`).
+2. Sign in with your Nanit email and password, and the texted code.
+3. Under **Bottle amounts**, press **Switch to millilitres** (or **Switch to ounces**).
+
+It takes effect within a minute, and nothing changes in Claude or ChatGPT. This only sets how
+amounts are read back to you. When logging you can always say either unit ("3 ounces",
+"90 ml"), and Nanit stores the same thing.
+
+## Update to the latest version
+
+Your copy does not update by itself. When Bottle Rocket gets new features or a fix (for
+example after Nanit changes something), update your copy like this:
+
+1. Go to github.com and open your own `bottle-rocket` repository (Vercel made it in your
+   account when you set up).
+2. Open the **Actions** tab. If GitHub asks, press the button to enable workflows.
+3. Choose **Update Bottle Rocket** on the left, then **Run workflow** → **Run workflow**.
+
+After about two minutes your copy is running the latest version. Your connector address, your
+Nanit sign-in and your settings all stay the same, so there is nothing to redo in Claude or
+ChatGPT. If the assistant does not offer a new feature afterwards, start a new chat, or turn
+the connector off and on.
+
+Updating copies the current public code from
+[cmtemkin/bottle-rocket](https://github.com/cmtemkin/bottle-rocket) into your repository, so you are trusting
+that code again each time you update. You can read what changed there first.
+
+If your repository has no **Update Bottle Rocket** action (copies made before it existed), the
+simple way is to set up a fresh copy with the Deploy button, add its new connector address to
+your assistant, and delete the old project in Vercel.
 
 ## Is my Nanit login safe?
 

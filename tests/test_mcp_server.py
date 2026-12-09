@@ -643,45 +643,129 @@ def test_log_solids_with_and_without_a_food():
     fake, factory = make()
     plain = run(tools.log_solids(CONFIG, factory, now=NOW))
     named = run(tools.log_solids(CONFIG, factory, "  half a   banana ", at="5:30pm", now=NOW))
+    liked = run(tools.log_solids(CONFIG, factory, "peas", reaction="liked", now=NOW))
     assert plain["message"] == "Logged solids at 6:02 PM."
     assert named["message"] == "Logged solids: half a banana at 5:30 PM."
-    assert [type(r) for r in fake.logged] == [Solids, Solids]
-    assert fake.logged[1].food == "half a banana"
+    assert liked["message"] == "Logged solids: peas (liked) at 6:02 PM."
+    assert [type(r) for r in fake.logged] == [Solids, Solids, Solids]
+    assert fake.logged[1].food == "half a banana" and fake.logged[2].reaction == "liked"
     with pytest.raises(tools.ToolInputError, match="too long"):
         run(tools.log_solids(CONFIG, factory, "x" * 101, now=NOW))
+    with pytest.raises(tools.ToolInputError, match="reaction"):
+        run(tools.log_solids(CONFIG, factory, "peas", reaction="meh", now=NOW))
 
 
-def test_log_medication_keeps_the_dose_as_said():
+def test_log_medication_by_name_with_a_dose():
     from nanit_logger.models import Medication
 
     fake, factory = make()
-    result = run(tools.log_medication(CONFIG, factory, "Tylenol", "2.5 ml", now=NOW))
+    result = run(tools.log_medication(CONFIG, factory, "tylenol", 2.5, "ml", now=NOW))
     assert result["message"] == "Logged Tylenol, 2.5 ml, at 6:02 PM."
+    assert result["medication"] == "Tylenol"
     dry = run(tools.log_medication(CONFIG, factory, "Motrin", dry_run=True, test=True, now=NOW))
     assert dry["message"] == "Dry run: would log Motrin at 6:02 PM."
     [request] = fake.logged  # the dry run sent nothing
-    assert isinstance(request, Medication) and (request.name, request.dose) == ("Tylenol", "2.5 ml")
+    assert isinstance(request, Medication)
+    assert (request.medication_id, request.amount, request.unit) == ("tylenol", 2.5, "ml")
 
 
-@pytest.mark.parametrize("name", [None, "", "   ", "?!", 5, "x" * 41])
-def test_log_medication_needs_a_name(name):
+@pytest.mark.parametrize(
+    ("said", "message"),
+    [
+        ("simethicone", "Logged Mylicon at 6:02 PM."),  # one match by active ingredient
+        ("Vitamin D drops", "Logged Vitamin D drops at 6:02 PM."),  # exact beats the other D
+        ("gripe  water", "Logged Gripe Water at 6:02 PM."),
+        ("d-vi-sol", "Logged D-Vi-Sol at 6:02 PM."),
+    ],
+)
+def test_log_medication_finds_the_one_it_means(said, message):
     fake, factory = make()
-    with pytest.raises(tools.ToolInputError):
-        run(tools.log_medication(CONFIG, factory, name, now=NOW))
-    assert fake.logged == []
+    assert run(tools.log_medication(CONFIG, factory, said, now=NOW))["message"] == message
 
 
-def test_an_unknown_medication_is_explained_with_the_names_that_work():
+@pytest.mark.parametrize(
+    ("said", "names"),
+    [
+        ("ibuprofen", "Advil, Motrin"),
+        ("acetaminophen", "Tylenol, Calpol"),
+        ("vitamin d", "D-Vi-Sol, Vitamin D drops"),
+    ],
+)
+def test_log_medication_asks_when_several_match(said, names):
+    fake, factory = make()
+    with pytest.raises(tools.ToolInputError, match=names) as info:
+        run(tools.log_medication(CONFIG, factory, said, now=NOW))
+    assert "Nothing was logged" in str(info.value) and "which one" in str(info.value)
+    assert fake.logged == [] and fake.created_medications == []
+
+
+def test_log_medication_unknown_name_needs_a_yes_before_a_custom_one():
+    fake, factory = make()
+    with pytest.raises(tools.ToolInputError, match="create_custom=true"):
+        run(tools.log_medication(CONFIG, factory, "Iron syrup", now=NOW))
+    assert fake.logged == [] and fake.created_medications == []
+
+    dry = run(tools.log_medication(CONFIG, factory, "Iron syrup", create_custom=True, dry_run=True, now=NOW))
+    assert dry["message"] == (
+        "Dry run: would log Iron syrup at 6:02 PM. "
+        "It would first add Iron syrup to Nanit as a custom medication."
+    )
+    assert fake.created_medications == []
+
+    real = run(tools.log_medication(CONFIG, factory, "Iron syrup", 1, "ml", create_custom=True, now=NOW))
+    assert real["message"] == (
+        "Logged Iron syrup, 1 ml, at 6:02 PM. Added Iron syrup to Nanit as a custom medication."
+    )
+    assert fake.created_medications == ["Iron syrup"]
+    again = run(tools.log_medication(CONFIG, factory, "iron syrup", create_custom=True, now=NOW))
+    assert again["message"] == "Logged Iron syrup at 6:02 PM."  # found, not added twice
+    assert fake.created_medications == ["Iron syrup"] and len(fake.logged) == 2
+
+
+def test_create_custom_does_not_duplicate_a_listed_medication():
+    fake, factory = make()
+    run(tools.log_medication(CONFIG, factory, "Tylenol", create_custom=True, now=NOW))
+    assert fake.created_medications == [] and fake.logged[0].medication_id == "tylenol"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "match"),
+    [
+        ({"name": None}, "required"),
+        ({"name": "   "}, "required"),
+        ({"name": "?!"}, "name must be"),
+        ({"name": 5}, "must be text"),
+        ({"name": "x" * 41}, "too long"),
+        ({"name": "Tylenol", "amount": 80, "unit": "mg"}, "not mg"),
+        ({"name": "Tylenol", "amount": 2.5}, "unit of the amount"),
+        ({"name": "Tylenol", "unit": "ml"}, "without an amount"),
+        ({"name": "Tylenol", "amount": 0, "unit": "ml"}, "more than zero"),
+        ({"name": "Tylenol", "amount": 5000, "unit": "ml"}, "too large"),
+    ],
+)
+def test_log_medication_rejects(arguments, match):
+    fake, factory = make()
+    with pytest.raises(tools.ToolInputError, match=match):
+        run(tools.log_medication(CONFIG, factory, **arguments, now=NOW))
+    assert fake.logged == [] and fake.created_medications == []
+
+
+@pytest.mark.parametrize(
+    ("amount", "unit", "text"),
+    [(1, "drops", "1 drop"), (2, "drops", "2 drops"), (1, "tablet", "1 tablet"),
+     (2, "tablet", "2 tablets"), (0.5, "tsp", "0.5 tsp"), (2, "spray", "2 sprays")],
+)  # fmt: skip
+def test_doses_read_naturally(amount, unit, text):
+    fake, factory = make()
+    result = run(tools.log_medication(CONFIG, factory, "Tylenol", amount, unit, now=NOW))
+    assert result["message"] == f"Logged Tylenol, {text}, at 6:02 PM."
+
+
+def test_an_unknown_medication_id_is_explained():
     from nanit_logger.errors import UnknownMedication
 
     error = UnknownMedication("no", 422, '{"message":{"error":"unknown medication_id [x]"}}')
     status, text = tools.explain_error(error, after=tools.NOTHING_LOGGED)
-    assert status == 422
-    assert text.startswith("Nanit does not know that medication. Nothing was logged.")
-    assert "Tylenol" in text and "Nanit app" in text
-
-
-def test_log_medication_confirms_with_the_name_nanit_shows():
-    fake, factory = make()
-    result = run(tools.log_medication(CONFIG, factory, "acetaminophen", now=NOW))
-    assert result["message"] == "Logged Tylenol at 6:02 PM."
+    assert (status, text) == (
+        422, "Nanit does not know that medication. Nothing was logged. Trying again will not help."
+    )  # fmt: skip

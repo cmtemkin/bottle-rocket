@@ -273,29 +273,32 @@ def test_sleep_solids_and_medication_bodies():
     }  # fmt: skip
     assert body(Solids(at=AT)) == {"type": "solids", "time": T, "comment": ""}
     assert body(Solids(at=AT, food="half a banana", note="TEST"))["comment"] == "half a banana; TEST"
-    assert body(Medication(at=AT, name="Gripe Water", dose="2.5 ml")) == {
-        "type": "medication", "time": T, "medication_id": "gripe_water", "comment": "2.5 ml",
+    assert body(Solids(at=AT, reaction="liked"))["reaction"] == "liked"
+    plain = Medication(at=AT, name="Gripe Water", medication_id="gripe_water")
+    assert body(plain) == {
+        "type": "medication", "time": T, "medication_id": "gripe_water", "comment": "",
+    }  # fmt: skip
+    dosed = Medication(at=AT, name="Tylenol", medication_id="tylenol", amount=2.5, unit="ml", note="TEST")
+    assert body(dosed) == {
+        "type": "medication", "time": T, "medication_id": "tylenol",
+        "amount": 2.5, "unit": "ml", "comment": "TEST",
     }  # fmt: skip
 
 
-@pytest.mark.parametrize(
-    ("said", "identifier"),
-    [
-        ("Tylenol", "tylenol"),
-        ("  gripe  water ", "gripe_water"),
-        ("Acetaminophen", "tylenol"),
-        ("ibuprofen", "motrin"),
-        ("Gas drops", "mylicon"),
-        ("Vitamin D", "vitamin_d"),  # not known: still tried, Nanit decides
-        ("!!!", ""),
-    ],
-)
-def test_medication_id(said, identifier):
-    assert diary_api.medication_id(said) == identifier
-
-
-def test_medication_without_a_usable_name_is_refused_before_sending():
+def test_medication_needs_an_id_and_a_unit_nanit_takes():
     from nanit_logger.models import Medication
 
     with pytest.raises(ValueError):
-        diary_api.build_create("b1", Medication(at=AT, name="?"))
+        diary_api.build_create("b1", Medication(at=AT, name="?", medication_id=""))
+    with pytest.raises(ValueError, match="mg"):
+        diary_api.build_create(
+            "b1", Medication(at=AT, name="Tylenol", medication_id="tylenol", amount=80, unit="mg")
+        )
+
+
+def test_custom_medication_request():
+    wire = diary_api.build_create_medication("b1", "  Iron   syrup ")
+    assert (wire.method, wire.path) == ("POST", "/babies/b1/diary/medications")
+    assert wire.json == {"name": "Iron syrup"}
+    with pytest.raises(ValueError):
+        diary_api.build_create_medication("b1", "   ")

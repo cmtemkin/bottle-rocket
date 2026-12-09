@@ -20,6 +20,7 @@ from nanit_logger.models import (
     Entry,
     Nursing,
     Medication,
+    MedicationInfo,
     Pumping,
     Sleep,
     Solids,
@@ -28,6 +29,18 @@ from nanit_logger.models import (
 )
 
 ROBIN = Baby(uid="baby-robin", name="Robin")
+
+# A few rows of Nanit's real medication list (2026-12-08), enough to test the matching.
+MEDICATIONS = [
+    MedicationInfo("tylenol", "Tylenol", "Acetaminophen (paracetamol)"),
+    MedicationInfo("calpol", "Calpol", "Acetaminophen (paracetamol)"),
+    MedicationInfo("advil", "Advil", "Ibuprofen"),
+    MedicationInfo("motrin", "Motrin", "Ibuprofen"),
+    MedicationInfo("mylicon", "Mylicon", "Simethicone"),
+    MedicationInfo("gripe_water", "Gripe Water", "Sodium bicarbonate + herbal (varies)"),
+    MedicationInfo("d_vi_sol", "D-Vi-Sol", "Vitamin D3 (cholecalciferol)"),
+    MedicationInfo("vitamin_d_drops", "Vitamin D drops", "Vitamin D3"),
+]
 
 
 def entry_from_request(uid: str, baby_uid: str, request: WriteRequest) -> Entry:
@@ -79,12 +92,15 @@ def entry_from_request(uid: str, baby_uid: str, request: WriteRequest) -> Entry:
         )  # fmt: skip
     if isinstance(request, Solids):
         comment = "; ".join(p for p in (request.food, request.note) if p) or None
-        return Entry(uid=uid, type="solids", time=time, baby_uid=baby_uid, comment=comment)
+        return Entry(
+            uid=uid, type="solids", time=time, baby_uid=baby_uid,
+            reaction=request.reaction, comment=comment,
+        )  # fmt: skip
     if isinstance(request, Medication):
-        comment = "; ".join(p for p in (request.dose, request.note) if p) or None
         return Entry(
             uid=uid, type="medication", time=time, baby_uid=baby_uid,
-            medication_name=request.name, comment=comment,
+            medication_name=request.name, dose_amount=request.amount, dose_unit=request.unit,
+            comment=request.note,
         )  # fmt: skip
     raise TypeError(f"not a write request: {request!r}")
 
@@ -111,6 +127,8 @@ class FakeService:
         self.deleted: list[str] = []  # uids really deleted, in order
         self._next_id = 1
         self.raw_requests: list[tuple[str, str, dict | None]] = []  # raw_request calls
+        self.medication_list = list(MEDICATIONS)
+        self.created_medications: list[str] = []  # names really added, in order
 
     async def __aenter__(self) -> FakeService:
         return self
@@ -125,6 +143,17 @@ class FakeService:
     async def babies(self) -> list[Baby]:
         self._check()
         return list(self._babies)
+
+    async def medications(self, baby: str | None = None) -> list[MedicationInfo]:
+        self._check()
+        return list(self.medication_list)
+
+    async def create_medication(self, name: str, baby: str | None = None) -> MedicationInfo:
+        self._check()
+        made = MedicationInfo(id=f"cmed_{len(self.created_medications) + 1}", name=name, is_custom=True)
+        self.created_medications.append(name)
+        self.medication_list.append(made)
+        return made
 
     async def baby(self, name_or_uid: str | None = None) -> Baby:
         self._check()

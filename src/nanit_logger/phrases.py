@@ -93,6 +93,20 @@ def _nursing_parts(request: Nursing) -> tuple[list[str], bool]:
     return parts, bool(left or right)
 
 
+_DOSE_ONE = {"drops": "drop"}
+_DOSE_MANY = {"tablet": "tablets", "application": "applications", "spray": "sprays"}
+
+
+def format_dose(amount: float | None, unit: str | None) -> str:
+    """"2.5 ml", "1 drop", "2 tablets"; "" when no amount was given."""
+    if amount is None:
+        return ""
+    if not unit:
+        return f"{amount:g}"
+    word = _DOSE_ONE.get(unit, unit) if amount == 1 else _DOSE_MANY.get(unit, unit)
+    return f"{amount:g} {word}"
+
+
 def confirmation(
     request: WriteRequest, tz: tzinfo, *, dry_run: bool = False, now: datetime | None = None
 ) -> str:
@@ -122,10 +136,11 @@ def confirmation(
         return f"{head} sleep, {format_duration(request.duration_s)}, starting at {when}."
     if isinstance(request, Solids):
         food = f": {request.food}" if request.food else ""
-        return f"{head} solids{food} at {when}."
+        reaction = f" ({request.reaction})" if request.reaction else ""
+        return f"{head} solids{food}{reaction} at {when}."
     if isinstance(request, Medication):
-        dose = f", {request.dose}," if request.dose else ""
-        return f"{head} {request.name}{dose} at {when}."
+        dose = format_dose(request.amount, request.unit)
+        return f"{head} {request.name}{f', {dose},' if dose else ''} at {when}."
     raise TypeError(f"not a write request: {request!r}")
 
 
@@ -156,9 +171,12 @@ def describe_entry(entry: Entry, tz: tzinfo, units: str) -> str:
             seconds = (entry.end_time - entry.time).total_seconds()
         text = f"sleep, {format_duration(seconds)}" if seconds and seconds > 0 else "sleep"
     elif kind == TYPE_SOLIDS:
-        text = "solids"
+        text = f"solids ({entry.reaction})" if entry.reaction else "solids"
     elif kind == TYPE_MEDICATION:
         text = entry.medication_name or "medication"
+        dose = format_dose(entry.dose_amount, entry.dose_unit)
+        if dose:
+            text += f", {dose}"
     else:
         text = kind.replace("_", " ")
     if entry.comment:

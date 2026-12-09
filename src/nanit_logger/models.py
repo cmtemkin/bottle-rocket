@@ -61,6 +61,9 @@ class Entry:
     duration_s: float | None = None  # pumping, sleep
     end_time: datetime | None = None  # UTC, when the row gives one
     medication_name: str | None = None  # medication: the name Nanit shows, e.g. "Tylenol"
+    dose_amount: float | None = None  # medication: how much was given, in dose_unit
+    dose_unit: str | None = None  # medication: "ml", "drops", "tablet", ...
+    reaction: str | None = None  # solids: "liked", "disliked" or "allergic"
     comment: str | None = None  # the entry's note
     logged_by: str | None = None  # name of the person who logged it
     # The row exactly as Nanit sent it, so nothing the API returns is lost in exports.
@@ -119,21 +122,34 @@ class Sleep:
 
 @dataclass(frozen=True)
 class Solids:
-    """A solid-food meal. Nanit has no field for the food, so it goes into the note."""
+    """A solid-food meal. The food is free text and goes into the note (see diary_api)."""
 
     at: datetime
     food: str | None = None
+    reaction: Literal["liked", "disliked", "allergic"] | None = None
     note: str | None = None
 
 
 @dataclass(frozen=True)
 class Medication:
-    """One dose. ``name`` is what the person said; diary_api turns it into Nanit's id."""
+    """One dose of a medication from Nanit's list (see MedicationInfo)."""
 
     at: datetime
-    name: str
-    dose: str | None = None  # free text such as "2.5 ml"; goes into the note
+    name: str  # the name Nanit shows, for the confirmation
+    medication_id: str  # Nanit's id, e.g. "tylenol" or "cmed_..." for a custom one
+    amount: float | None = None
+    unit: str | None = None  # one of diary_api.MEDICATION_UNITS
     note: str | None = None
+
+
+@dataclass(frozen=True)
+class MedicationInfo:
+    """One row of the baby's medication list: Nanit's own catalogue plus custom ones."""
+
+    id: str
+    name: str
+    active_ingredient: str | None = None
+    is_custom: bool = False
 
 
 WriteRequest = BottleFeed | Nursing | DiaperChange | Pumping | Sleep | Solids | Medication
