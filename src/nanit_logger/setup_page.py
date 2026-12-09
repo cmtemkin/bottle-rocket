@@ -84,6 +84,13 @@ PAGE = """<!doctype html>
       <div class="address" id="connector"></div>
       <button class="plain" type="button" id="copy">Copy address</button>
     </div>
+    <div class="card">
+      <h2 style="margin-top:0">Bottle amounts</h2>
+      <p>The assistant reads amounts back in <strong id="unitsnow"></strong>. You can say
+      either unit when you log.</p>
+      <button class="plain" type="button" id="switch"></button>
+      <span class="soft" id="unitsnote"></span>
+    </div>
     <div class="card" id="babies" hidden>
       <h2 style="margin-top:0">Which baby?</h2>
       <div id="babylist"></div>
@@ -120,9 +127,22 @@ PAGE = """<!doctype html>
     return fetch(path, { method: "POST", headers: headers, body: JSON.stringify(body) })
       .then(function (r) { return r.json(); });
   }
+  var names = { oz: "ounces", ml: "millilitres" };
+  function showUnits(units) {
+    var other = units === "ml" ? "oz" : "ml";
+    $("unitsnow").textContent = names[units];
+    $("switch").textContent = "Switch to " + names[other];
+    $("switch").onclick = function () {
+      send("/setup/options", { units: other }, voiceToken).then(function (r) {
+        if (r.ok) { showUnits(r.units); $("unitsnote").textContent = " Saved. It can take a minute to show."; }
+        else $("unitsnote").textContent = " " + r.message;
+      });
+    };
+  }
   function show(data) {
     voiceToken = data.voice_token;
     $("connector").textContent = data.connector_url;
+    showUnits(data.units);
     $("signin").hidden = true; $("done").hidden = false;
     $("password").value = ""; $("code").value = "";
     var babies = data.babies || [];
@@ -144,7 +164,8 @@ PAGE = """<!doctype html>
   fetch("/setup/status").then(function (r) { return r.json(); }).then(function (s) {
     if (!s.storage) { $("problem").hidden = false; $("problem").textContent = s.message; return; }
     if (s.set_up) $("lead").textContent =
-      "This copy is already connected. Sign in with the same Nanit account to renew it or to see the connector address again.";
+      "This copy is already connected. Sign in with the same Nanit account to renew it, change ounces or millilitres, or see the connector address again.";
+    if (s.units) document.querySelector("input[name=units][value=" + s.units + "]").checked = true;
     $("signin").hidden = false;
   });
   $("signin").addEventListener("submit", function (event) {

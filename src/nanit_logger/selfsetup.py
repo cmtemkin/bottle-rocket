@@ -8,8 +8,9 @@ Used when NANIT_SERVER_TOKEN is NOT set (see app.py). Nothing has to be typed in
 * The first successful sign-in claims this copy for that Nanit account. The server then makes
   its own two secrets (the voice token and the connector secret) and keeps them, with the
   time zone and units, in a small settings file next to the session (stores.open_settings).
-* After that only the same Nanit account can sign in here again, which is also how an expired
-  session is renewed and how the connector address is shown again.
+* After that only the same Nanit account can sign in here again (or one that reaches the same
+  baby: a changed email, or the other parent), which is also how an expired session is
+  renewed, a changed password is picked up, and the connector address is shown again.
 * Every other address (/log, /summary, /mcp/<secret>) is answered by the ordinary app from
   server.py, built from the stored settings. Nothing in server.py knows about this file.
 
@@ -78,6 +79,9 @@ class Settings:
     tz: str = "America/New_York"
     units: str = "oz"
     baby: str | None = None  # uid, only needed when the account has several babies
+    # The babies the owner's account had at the last sign-in. A sign-in with another email is
+    # accepted only when it reaches one of these babies (a changed email, or the other parent).
+    babies: tuple[str, ...] = ()
     created_at: str = ""
 
 
@@ -93,6 +97,7 @@ async def load_settings(config: Config) -> Settings | None:
     if text is None:
         return None
     data = json.loads(text)
+    data["babies"] = tuple(data.get("babies") or ())
     return Settings(**{k: data[k] for k in Settings.__dataclass_fields__ if k in data})
 
 
@@ -215,7 +220,9 @@ def create_selfsetup_app(config: Config, service_factory: Callable = NanitServic
             except NanitError as exc:
                 log.warning("Storage check failed: %s", exc)
                 return _reply(200, CANNOT_WRITE, storage=False, set_up=False)
-        return _reply(200, "", ok=True, storage=True, set_up=settings is not None)
+        # The units are not a secret; the page uses them to preselect the right choice.
+        units = settings.units if settings else None
+        return _reply(200, "", ok=True, storage=True, set_up=settings is not None, units=units)
 
     @app.post("/setup/signin")
     async def sign_in(body: SignIn, request: Request) -> JSONResponse:
@@ -228,7 +235,10 @@ def create_selfsetup_app(config: Config, service_factory: Callable = NanitServic
         email = body.email.strip()
         try:
             settings = await current_settings(fresh=True)
-            if settings and not hmac.compare_digest(settings.owner_email, email.lower()):
+            same_email = settings is None or hmac.compare_digest(
+                settings.owner_email, email.lower()
+            )
+            if not same_email and not settings.babies:
                 failures.append(now)
                 return _reply(403, OTHER_ACCOUNT)
             async with new_session() as http:
@@ -252,6 +262,10 @@ def create_selfsetup_app(config: Config, service_factory: Callable = NanitServic
                     babies = await api.get_babies(pair.access_token)
                 except NanitError:
                     babies = []
+            if not same_email and not {b.uid for b in babies} & set(settings.babies):
+                # A real Nanit account, but not this family's: nothing is saved or shown.
+                failures.append(now)
+                return _reply(403, OTHER_ACCOUNT)
             session = tokens.Session(
                 email=email,
                 access_token=pair.access_token,
@@ -271,6 +285,8 @@ def create_selfsetup_app(config: Config, service_factory: Callable = NanitServic
                 log.info("This copy now belongs to a Nanit account (first sign-in).")
             settings = replace(
                 settings,
+                owner_email=email.lower(),
+                babies=tuple(b.uid for b in babies) or settings.babies,
                 tz=_valid_tz(body.tz) or settings.tz,
                 units=body.units or settings.units,
             )

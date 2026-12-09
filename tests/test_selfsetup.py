@@ -10,6 +10,7 @@ import json
 import logging
 import threading
 
+import nanit_server
 import pytest
 from fastapi.testclient import TestClient
 from nanit_server import EMAIL, MFA_CODE, MFA_TOKEN, PASSWORD, FakeNanit, make_config, serve
@@ -58,7 +59,9 @@ def test_home_page_and_status_before_anyone_signs_in(client):
     page = client.get("/")
     assert page.status_code == 200 and "Sign in with your Nanit account" in page.text
     assert page.headers["cache-control"] == "no-store" and page.headers["x-frame-options"] == "DENY"
-    assert client.get("/setup/status").json() == {"ok": True, "message": "", "storage": True, "set_up": False}
+    assert client.get("/setup/status").json() == {
+        "ok": True, "message": "", "storage": True, "set_up": False, "units": None,
+    }  # fmt: skip
     assert client.get("/health").json() == {"ok": True}
 
 
@@ -115,14 +118,34 @@ def test_signing_in_again_keeps_the_same_address(client):
     assert again["voice_token"] == first["voice_token"] and again["units"] == "ml"
 
 
-def test_another_account_cannot_take_over_a_claimed_copy(client, nanit):
+def test_another_family_cannot_take_over_a_claimed_copy(client, nanit, tmp_path, monkeypatch):
     fake, _ = nanit
-    sign_in(client)
-    calls = len(fake.calls("/login"))
-    refused = client.post("/setup/signin", json={"email": "other@example.com", "password": "x"})
+    first = sign_in(client).json()
+    session_before = (tmp_path / "cfg" / "session.json").read_text()
+    wrong = client.post("/setup/signin", json={"email": "other@example.com", "password": "x"})
+    assert wrong.status_code == 401 and "connector_url" not in wrong.json()
+
+    # a real Nanit account that signs in fine but has a different baby
+    monkeypatch.setattr(nanit_server, "EMAIL", "stranger@example.com")
+    fake.babies = [{"uid": "someone-elses-baby", "name": "Sam"}]
+    refused = sign_in(client, email="stranger@example.com")
     assert refused.status_code == 403 and "different Nanit account" in refused.json()["message"]
     assert "connector_url" not in refused.json()
-    assert len(fake.calls("/login")) == calls  # Nanit was not even asked
+    assert (tmp_path / "cfg" / "session.json").read_text() == session_before
+
+    # the same family under a new email (changed email, or the other parent) gets in
+    monkeypatch.setattr(nanit_server, "EMAIL", "new-address@example.com")
+    fake.babies = [{"uid": "baby-1", "name": "Robin"}]
+    moved = sign_in(client, email="new-address@example.com").json()
+    assert moved["ok"] and moved["connector_url"] == first["connector_url"]
+
+
+def test_a_changed_password_just_needs_signing_in_again(client, monkeypatch):
+    first = sign_in(client).json()
+    monkeypatch.setattr(nanit_server, "PASSWORD", "a brand new password")
+    assert sign_in(client).status_code == 401  # the old one no longer works
+    again = sign_in(client, password="a brand new password").json()
+    assert again["ok"] and again["connector_url"] == first["connector_url"]
 
 
 def test_wrong_password_or_code_shows_nothing_and_is_slowed_down(client):
@@ -142,6 +165,13 @@ def test_options_need_the_voice_token(client):
     assert client.post("/setup/options", json={"tz": "Mars/Olympus"}, headers=token).status_code == 422
     saved = client.post("/setup/options", json={"units": "ml", "baby": "baby-1"}, headers=token).json()
     assert saved["ok"] and saved["units"] == "ml" and saved["baby"] == "baby-1"
+    # changed later: the status shows it and read-backs use it straight away
+    assert client.get("/setup/status").json()["units"] == "ml"
+    client.post("/log", json={"text": "bottle 1 ounce"}, headers=token)
+    assert "30 ml bottle" in client.get("/summary", headers=token).json()["message"]
+    back = client.post("/setup/options", json={"units": "oz"}, headers=token).json()
+    assert back["units"] == "oz"
+    assert "1 oz bottle" in client.get("/summary", headers=token).json()["message"]
 
 
 def test_a_copy_without_storage_says_how_to_fix_it():
