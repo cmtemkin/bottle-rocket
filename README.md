@@ -72,4 +72,14 @@ account.
   connector address. If the address ever leaks, delete the project in Vercel and deploy a
   fresh copy; signing out of all devices in the Nanit app also ends the saved sign-in.
 
+## Credits
+
+Nanit has no official API. The way this project signs in to Nanit and reads the care log is
+adapted from **[ha-nanit](https://github.com/wealthystudent/ha-nanit)** by wealthystudent (the
+`aionanit` client, MIT License). The idea of writing care log entries follows
+**jrackerby/nanit**, a fork of ha-nanit that added diary write actions. Thank you to both.
+Details are in [NOTICE.md](NOTICE.md) and [LICENSE](LICENSE).
+
+This is an unofficial tool. It is not affiliated with or endorsed by Nanit.
+
 How it works, the command-line tool and everything else: [TECHNICAL.md](TECHNICAL.md).
