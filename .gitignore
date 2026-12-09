@@ -29,3 +29,5 @@ dist/
 # Built shortcut files hold the server token
 shortcuts/out/
 *.shortcut
+# The ask-on-add shortcuts hold no address and no token, so they are published.
+!shortcuts/share/*.shortcut

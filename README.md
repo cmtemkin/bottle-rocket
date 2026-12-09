@@ -7,6 +7,8 @@ Log bottles, nursing, diapers, pumping, naps, solids and medications in your own
 talking to Claude or ChatGPT: "35 ml bottle ten minutes ago", "dry diaper", "napped 40 minutes
 in the car", "when was the last feed?"
 
+More about it, with examples: [charlie-temkin.com/build/bottle-rocket](https://www.charlie-temkin.com/build/bottle-rocket).
+
 You run your own private copy. It talks only to Nanit and to the assistant you connect; nobody
 else, including the person who shared this with you, can see your baby's log.
 
@@ -47,6 +49,16 @@ account.
 
    A connector added on the web also works in the phone app. Start a new chat and try
    "When was the last feed?"
+
+## Add Siri (optional)
+
+After setting up, your copy's page has an **Add it to Siri** section with two shortcuts:
+"Hey Siri, Log Baby" (then say what happened) and "Hey Siri, Baby Summary". Open the page on
+your iPhone, tap a shortcut, choose Add Shortcut, and paste the address and voice token the
+page shows when the shortcut asks for them.
+
+Siri handles bottles, nursing and diapers. Naps, solids, pumping and medications go through
+Claude or ChatGPT.
 
 ## Good to know
 

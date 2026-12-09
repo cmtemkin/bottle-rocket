@@ -181,3 +181,15 @@ def test_a_copy_without_storage_says_how_to_fix_it():
     assert status["storage"] is False and "Blob store" in status["message"]
     refused = client.post("/setup/signin", json={"email": EMAIL, "password": PASSWORD})
     assert refused.status_code == 503
+
+
+def test_the_page_offers_siri_with_the_two_values_the_shortcuts_ask_for():
+    from nanit_logger.setup_page import PAGE
+
+    assert "Add it to Siri" in PAGE
+    assert 'id="voiceaddr"' in PAGE and 'id="voicetoken"' in PAGE
+    assert "shortcuts/share/Log%20Baby.shortcut" in PAGE
+    assert "shortcuts/share/Baby%20Summary.shortcut" in PAGE
+    # filled in only after sign-in, from the sign-in answer
+    assert '$("voicetoken").textContent = data.voice_token;' in PAGE
+    assert PAGE.index('id="voicetoken"') > PAGE.index('id="done"')

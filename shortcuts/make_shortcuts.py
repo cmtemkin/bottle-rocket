@@ -9,6 +9,10 @@ iCloud sync on, a shortcut added on one appears on the other. Delete the files a
 --dry-run builds copies named "Dry Run ..." that send dry_run=true, so the server answers
 "Dry run: would log ..." and nothing reaches Nanit. Use them to try a change, then delete them.
 
+--shareable builds the two shortcuts anyone can add (shortcuts/share/, committed): they hold
+no address and no token. Shortcuts asks for both when the shortcut is added, and the answers
+stay on that person's phone. No address argument is needed for these.
+
 Everything a shortcut sends is plain text to POST /log (the same text you could say), or a
 GET /summary. To add a shortcut, add an entry to SHORTCUTS below.
 """
@@ -107,12 +111,22 @@ def choose(prompt: str, options: list[str]) -> list[dict]:
     return [options_list, chosen]
 
 
-def call_server(url: str, token: str, body: list[dict] | None) -> dict:
+def _url(base, path: str):
+    """The address to call. ``base`` is a plain address, or a reference to an earlier action."""
+    return f"{base}{path}" if isinstance(base, str) else text("{base}" + path, base=base)
+
+
+def _bearer(token) -> dict:
+    """The Authorization value. ``token`` is the token itself, or a reference to an action."""
+    return text(f"Bearer {token}") if isinstance(token, str) else text("Bearer {token}", token=token)
+
+
+def call_server(url, token, body: list[dict] | None) -> dict:
     """Get Contents of URL with the bearer token. ``body`` None means a plain GET."""
     parameters = {
         "WFURL": url,
         "ShowHeaders": True,
-        "WFHTTPHeaders": dictionary([text_item("Authorization", text(f"Bearer {token}"))]),
+        "WFHTTPHeaders": dictionary([text_item("Authorization", _bearer(token))]),
     }
     if body is not None:
         parameters |= {
@@ -134,11 +148,11 @@ def show_message(response: dict) -> list[dict]:
     return [message, shown]
 
 
-def log_shortcut(base: str, token: str, dry_run: bool, before: list[dict], said: dict) -> list:
+def log_shortcut(base, token, dry_run: bool, before: list[dict], said: dict) -> list:
     body = [text_item("text", said)]
     if dry_run:
         body.append(true_item("dry_run"))
-    response = call_server(f"{base}/log", token, body)
+    response = call_server(_url(base, "/log"), token, body)
     return [*before, response, *show_message(response)]
 
 
@@ -174,7 +188,7 @@ def dictated(base, token, dry):
 
 
 def summary(base, token, dry):
-    response = call_server(f"{base}/summary", token, None)
+    response = call_server(_url(base, "/summary"), token, None)
     return [response, *show_message(response)]
 
 
@@ -194,7 +208,44 @@ SHORTCUTS = {
 }
 
 
-def shortcut_file(colour: int, actions: list[dict]) -> bytes:
+# The shortcuts anyone can add: say anything, or hear how the day is going.
+SHAREABLE = {
+    "Log Baby": (PURPLE, dictated),
+    "Baby Summary": (GREEN, summary),
+}
+ADDRESS_QUESTION = (
+    "Your Bottle Rocket address, with no slash at the end. "
+    "Copy it from the Siri section of your copy's page."
+)
+TOKEN_QUESTION = "Your voice token. Copy it from the Siri section of your copy's page."
+SHARE = Path(__file__).resolve().parent / "share"
+
+
+def shareable_file(colour: int, build) -> bytes:
+    """A shortcut with no address or token inside: Shortcuts asks for both when it is added.
+
+    The first two actions are plain Text actions that hold the answers; everything after
+    refers to them. The questions name those actions by position, so they must stay first.
+    """
+    address = action("gettext", WFTextActionText="https://")
+    token = action("gettext", WFTextActionText="")
+    rest = build(output_of(address, "Text"), output_of(token, "Text"), False)
+    questions = [
+        {
+            "ActionIndex": index,
+            "Category": "Parameter",
+            "DefaultValue": default,
+            "ParameterKey": "WFTextActionText",
+            "Text": question,
+        }
+        for index, (question, default) in enumerate(
+            [(ADDRESS_QUESTION, "https://"), (TOKEN_QUESTION, "")]
+        )
+    ]
+    return shortcut_file(colour, [address, token, *rest], questions)
+
+
+def shortcut_file(colour: int, actions: list[dict], questions: list[dict] | None = None) -> bytes:
     return plistlib.dumps(
         {
             "WFWorkflowClientVersion": "2607.0.2",
@@ -204,7 +255,7 @@ def shortcut_file(colour: int, actions: list[dict]) -> bytes:
                 "WFWorkflowIconStartColor": colour,
                 "WFWorkflowIconGlyphNumber": GLYPH,
             },
-            "WFWorkflowImportQuestions": [],
+            "WFWorkflowImportQuestions": questions or [],
             "WFWorkflowTypes": ["Watch"],
             "WFWorkflowInputContentItemClasses": [],
             "WFWorkflowHasShortcutInputVariables": False,
@@ -226,22 +277,31 @@ def read_token() -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("base", help="the server address, e.g. https://name.vercel.app")
+    parser.add_argument("base", nargs="?", help="the server address, e.g. https://name.vercel.app")
     parser.add_argument("--dry-run", action="store_true", help='build "Dry Run ..." copies')
     parser.add_argument("--only", action="append", help="build just this shortcut (repeatable)")
+    parser.add_argument("--shareable", action="store_true", help="build the ask-on-add shortcuts")
     args = parser.parse_args()
 
-    base, token = args.base.rstrip("/"), read_token()
-    OUT.mkdir(exist_ok=True)
-    for name, (colour, build) in SHORTCUTS.items():
-        if args.only and name not in args.only:
-            continue
-        if args.dry_run and build is summary:
-            continue  # reads only: nothing to dry-run
-        title = f"Dry Run {name}" if args.dry_run else name
-        unsigned = OUT / f"unsigned-{title}.shortcut"  # `shortcuts sign` wants this ending
-        signed = OUT / f"{title}.shortcut"
-        unsigned.write_bytes(shortcut_file(colour, build(base, token, args.dry_run)))
+    if args.shareable:
+        files = {name: (SHARE, shareable_file(colour, build)) for name, (colour, build) in SHAREABLE.items()}
+    else:
+        if not args.base:
+            parser.error("the server address is required (or use --shareable)")
+        base, token = args.base.rstrip("/"), read_token()
+        files = {}
+        for name, (colour, build) in SHORTCUTS.items():
+            if args.only and name not in args.only:
+                continue
+            if args.dry_run and build is summary:
+                continue  # reads only: nothing to dry-run
+            title = f"Dry Run {name}" if args.dry_run else name
+            files[title] = (OUT, shortcut_file(colour, build(base, token, args.dry_run)))
+    for title, (folder, content) in files.items():
+        folder.mkdir(exist_ok=True)
+        unsigned = folder / f"unsigned-{title}.shortcut"  # `shortcuts sign` wants this ending
+        signed = folder / f"{title}.shortcut"
+        unsigned.write_bytes(content)
         result = subprocess.run(
             ["shortcuts", "sign", "--mode", "anyone", "--input", unsigned, "--output", signed],
             capture_output=True,
