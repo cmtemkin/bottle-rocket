@@ -32,7 +32,10 @@ from .tools import (
     log_bottle,
     log_diaper,
     log_nursing,
+    log_medication,
     log_pumping,
+    log_sleep,
+    log_solids,
 )
 
 log = logging.getLogger("nanit_logger")
@@ -60,7 +63,7 @@ AT = (
 DESCRIPTIONS = {
     "get_recent_logs": (
         "List the baby's recent care-log entries from the family's Nanit account, newest first "
-        "(bottles, nursing, diapers, pumping, and also sleep when Nanit has it). Each entry "
+        "(bottles, nursing, diapers, pumping, sleep, solids and medications). Each entry "
         "has an id, type, a human description, local time and minutes_ago, plus a one-line text "
         "summary. Use it to answer 'when was the last feed?' and to find the id that delete_log "
         "needs. Read only. `hours` is how far back to look (default 24, at most 720); "
@@ -110,6 +113,32 @@ DESCRIPTIONS = {
         "7 days back, not in the future). " + DRY_RUN + "Returns a confirmation sentence and "
         "the entry_id."
     ),
+    "log_sleep": (
+        "Log one nap or night sleep by hand. " + REAL + "A Nanit camera logs sleep on its own, "
+        "so use this only when the person asks for it (a nap in the car, at daycare, in a "
+        "stroller). " + ASK.format(what="how long the baby slept")
+        + "Ask for it if it is missing; from a start and an end, work out `duration_minutes`. "
+        "With no `at`, the sleep is logged as having started that long ago (the baby just woke "
+        "up); with `at`, `at` is when the baby FELL ASLEEP ('2 hours ago', '1:15pm' or an ISO "
+        "timestamp; at most 7 days back, not in the future). " + DRY_RUN
+        + "Returns a confirmation sentence and the entry_id."
+    ),
+    "log_solids": (
+        "Log one meal of solid food. " + REAL + "`food` is optional free text with what was "
+        "eaten and how much, in the person's words ('half a banana', 'oatmeal, 2 spoons'); "
+        "Nanit stores it as the entry's note. Do not guess a food: leave it out if none was said. " + AT + DRY_RUN
+        + "Returns a confirmation sentence and the entry_id."
+    ),
+    "log_medication": (
+        "Log one dose of a medication. " + REAL + ASK.format(what="which medication")
+        + "`name` is the medication as the person said it. Nanit only accepts medications it "
+        "knows; known to work: Tylenol, Motrin, Advil, Gripe Water, Benadryl, Zyrtec, "
+        "Amoxicillin, Mylicon (acetaminophen, ibuprofen and simethicone are logged as Tylenol, "
+        "Motrin and Mylicon). Another name is tried as given and refused if Nanit does not know "
+        "it: then say so, do not substitute a different medication. `dose` is optional free "
+        "text exactly as said ('2.5 ml'); never work out or suggest a dose. " + AT + DRY_RUN
+        + "Returns a confirmation sentence and the entry_id."
+    ),
     "delete_log": (
         "Delete one entry from the family's real Nanit account by its id. The id must come from "
         "get_recent_logs (never invent one); confirm with the person which entry they mean "
@@ -121,7 +150,7 @@ DESCRIPTIONS = {
 
 
 def build_server(config: Config, service_factory: Callable = NanitService):
-    """Create the MCP server with the eight tools. Returns it without running it."""
+    """Create the MCP server with the eleven tools. Returns it without running it."""
     from mcp_types import ToolAnnotations
 
     from mcp.server.mcpserver import MCPServer
@@ -130,8 +159,9 @@ def build_server(config: Config, service_factory: Callable = NanitService):
     server = MCPServer(
         "nanit-voice-logger",
         instructions=(
-            "Read and write one family's baby care log (bottles, nursing, diapers, pumping) in "
-            "Nanit. Writes are real. Never guess an amount, side or diaper kind: ask the person."
+            "Read and write one family's baby care log (bottles, nursing, diapers, pumping, sleep, "
+            "solids, medications) in Nanit. Writes are real. Never guess an amount, side, diaper "
+            "kind, duration, medication or dose: ask the person."
         ),
         # The tool list never changes, so there is nothing to subscribe to. Left on, a client's
         # subscriptions/listen request holds a stream open until the host kills it.
@@ -259,6 +289,51 @@ def build_server(config: Config, service_factory: Callable = NanitService):
                 config, service_factory, duration_minutes, left_amount, right_amount,
                 total_amount, unit, at, dry_run, test, note,
             ),  # fmt: skip
+            NOTHING_LOGGED,
+        )
+
+    @server.tool(name="log_sleep", description=DESCRIPTIONS["log_sleep"], annotations=writes)
+    async def log_sleep_tool(
+        duration_minutes: Annotated[float, Field(description="How long the baby slept, in minutes.")],
+        at: Annotated[str | None, Field(description="When the baby FELL ASLEEP; omit if just woke.")] = None,
+        dry_run: Annotated[bool, Field(description="True: send nothing to Nanit.")] = False,
+        test: Annotated[bool, Field(description="True: tag the entry with the note TEST.")] = False,
+        note: Annotated[str | None, Field(description="Optional note for the entry.")] = None,
+    ) -> dict[str, Any]:
+        return await run_tool(
+            "log_sleep",
+            log_sleep(config, service_factory, duration_minutes, at, dry_run, test, note),
+            NOTHING_LOGGED,
+        )
+
+    @server.tool(name="log_solids", description=DESCRIPTIONS["log_solids"], annotations=writes)
+    async def log_solids_tool(
+        food: Annotated[str | None, Field(description="What was eaten, in the person's words.")] = None,
+        at: Annotated[str | None, Field(description="When it happened; omit for now.")] = None,
+        dry_run: Annotated[bool, Field(description="True: send nothing to Nanit.")] = False,
+        test: Annotated[bool, Field(description="True: tag the entry with the note TEST.")] = False,
+        note: Annotated[str | None, Field(description="Optional note for the entry.")] = None,
+    ) -> dict[str, Any]:
+        return await run_tool(
+            "log_solids",
+            log_solids(config, service_factory, food, at, dry_run, test, note),
+            NOTHING_LOGGED,
+        )
+
+    @server.tool(
+        name="log_medication", description=DESCRIPTIONS["log_medication"], annotations=writes
+    )
+    async def log_medication_tool(
+        name: Annotated[str, Field(description="The medication, as the person said it.")],
+        dose: Annotated[str | None, Field(description="The dose exactly as said, e.g. '2.5 ml'.")] = None,
+        at: Annotated[str | None, Field(description="When it was given; omit for now.")] = None,
+        dry_run: Annotated[bool, Field(description="True: send nothing to Nanit.")] = False,
+        test: Annotated[bool, Field(description="True: tag the entry with the note TEST.")] = False,
+        note: Annotated[str | None, Field(description="Optional note for the entry.")] = None,
+    ) -> dict[str, Any]:
+        return await run_tool(
+            "log_medication",
+            log_medication(config, service_factory, name, dose, at, dry_run, test, note),
             NOTHING_LOGGED,
         )
 

@@ -260,3 +260,42 @@ def test_delete_other_status_is_api_error():
 def test_delete_without_a_clear_answer_is_unconfirmed(status):
     with pytest.raises(WriteUnconfirmed, match="Check the Nanit app"):
         delete(status)
+
+
+# --- sleep, solids, medication (shapes confirmed against Nanit on 2026-12-08) ------------
+
+
+def test_sleep_solids_and_medication_bodies():
+    from nanit_logger.models import Medication, Sleep, Solids
+
+    assert body(Sleep(at=AT, duration_s=5400.4)) == {
+        "type": "sleep", "time": T, "duration": 5400, "comment": "",
+    }  # fmt: skip
+    assert body(Solids(at=AT)) == {"type": "solids", "time": T, "comment": ""}
+    assert body(Solids(at=AT, food="half a banana", note="TEST"))["comment"] == "half a banana; TEST"
+    assert body(Medication(at=AT, name="Gripe Water", dose="2.5 ml")) == {
+        "type": "medication", "time": T, "medication_id": "gripe_water", "comment": "2.5 ml",
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("said", "identifier"),
+    [
+        ("Tylenol", "tylenol"),
+        ("  gripe  water ", "gripe_water"),
+        ("Acetaminophen", "tylenol"),
+        ("ibuprofen", "motrin"),
+        ("Gas drops", "mylicon"),
+        ("Vitamin D", "vitamin_d"),  # not known: still tried, Nanit decides
+        ("!!!", ""),
+    ],
+)
+def test_medication_id(said, identifier):
+    assert diary_api.medication_id(said) == identifier
+
+
+def test_medication_without_a_usable_name_is_refused_before_sending():
+    from nanit_logger.models import Medication
+
+    with pytest.raises(ValueError):
+        diary_api.build_create("b1", Medication(at=AT, name="?"))

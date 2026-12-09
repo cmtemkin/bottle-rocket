@@ -161,6 +161,7 @@ def parse_entry(row: Any, baby_uid: str) -> Entry | None:
         right_amount_ml=_measurement(row, "right_amount", MAX_AMOUNT_ML),
         duration_s=_measurement(row, "duration", MAX_DURATION_S),
         end_time=end if end is not None and end >= time else None,
+        medication_name=clean_text(row.get("medication_name"), _MAX_NAME_LENGTH),
         comment=clean_text(row.get("comment"), _MAX_COMMENT_LENGTH),
         logged_by=clean_text(user.get("name"), _MAX_NAME_LENGTH),
         raw=row,

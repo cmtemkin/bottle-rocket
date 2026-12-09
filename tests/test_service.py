@@ -350,7 +350,7 @@ def test_unknown_type_gets_the_fakes_422(tmp_path, monkeypatch):
     monkeypatch.setattr(diary_api, "build_create", odd_body)
     with pytest.raises(WriteRejected) as info:
         run(tmp_path, FakeNanit(), lambda svc: svc.log(FEED))
-    assert "fails spec" in info.value.detail
+    assert "unsupported-type" in info.value.detail
 
 
 def test_real_delete_removes_and_verifies(tmp_path):
@@ -470,3 +470,32 @@ def test_raw_request_rejects_other_methods_and_full_urls(tmp_path, method, path)
 
 def test_make_jwt_helper_is_decodable():
     assert tokens.jwt_expiry(make_jwt(NOW + 5)) == datetime.fromtimestamp(NOW + 5, UTC)
+
+
+def test_sleep_solids_and_medication_reach_nanit_and_read_back(tmp_path):
+    from nanit_logger.models import Medication, Sleep, Solids
+
+    fake = FakeNanit()
+
+    async def body(svc):
+        return [
+            await svc.log(Sleep(at=AT, duration_s=1800, note="TEST")),
+            await svc.log(Solids(at=AT, food="oatmeal", note="TEST")),
+            await svc.log(Medication(at=AT, name="Tylenol", dose="2.5 ml", note="TEST")),
+        ]
+
+    sleep, solids, medication = run(tmp_path, fake, body)
+    assert (sleep.entry.type, sleep.entry.duration_s) == ("sleep", 1800)
+    assert (solids.entry.type, solids.entry.comment) == ("solids", "oatmeal; TEST")
+    assert medication.entry.medication_name == "Tylenol"
+    assert medication.entry.comment == "2.5 ml; TEST"
+
+
+def test_a_medication_nanit_does_not_know_is_its_own_error(tmp_path):
+    from nanit_logger.errors import UnknownMedication
+    from nanit_logger.models import Medication
+
+    fake = FakeNanit()
+    with pytest.raises(UnknownMedication) as info:
+        run(tmp_path, fake, lambda svc: svc.log(Medication(at=AT, name="Vitamin D")))
+    assert "unknown medication_id [vitamin_d]" in info.value.detail

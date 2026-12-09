@@ -21,9 +21,11 @@ from .errors import (
     MfaRequired,
     NanitError,
     ParseError,
+    UnknownMedication,
     WriteRejected,
     WriteUnconfirmed,
 )
+from .diary_api import KNOWN_MEDICATIONS, medication_id
 from .export import entry_fields, to_csv, to_json
 from .models import (
     DIAPER_TO_NANIT,
@@ -31,8 +33,11 @@ from .models import (
     BottleFeed,
     DiaperChange,
     Entry,
+    Medication,
     Nursing,
     Pumping,
+    Sleep,
+    Solids,
     WriteRequest,
     note_for,
 )
@@ -50,12 +55,16 @@ MAX_EXPORT_DAYS = 366
 MIN_BOTTLE_ML = 1  # anything smaller is a slip, and would be written as 0
 MAX_PUMPING_S = 2 * 3600
 MAX_NOTE_CHARS = 200
+MAX_SLEEP_S = 24 * 3600
+MAX_FOOD_CHARS = 100
+MAX_MEDICATION_CHARS = 40
+MAX_DOSE_CHARS = 40
 FUTURE_ALLOWANCE = timedelta(minutes=2)  # how far past "now" a nursing session may end
 NOTHING_LOGGED = "Nothing was logged."
 NOTHING_DELETED = "Nothing was deleted."
 
 # What get_recent_logs(entry_type=...) accepts. "feed" means bottle and nursing.
-ENTRY_TYPES = ("feed", "bottle", "nursing", "diaper", "pumping", "sleep")
+ENTRY_TYPES = ("feed", "bottle", "nursing", "diaper", "pumping", "sleep", "solids", "medication")
 
 
 class ToolInputError(ValueError):
@@ -76,6 +85,13 @@ def explain_error(exc: Exception, *, after: str = "") -> tuple[int, str]:
         return 422, str(exc)
     if isinstance(exc, AuthError | MfaRequired):
         return 503, "The Nanit session has expired. Sign in again: on this server's home page, or with nanit login on the Mac."
+    if isinstance(exc, UnknownMedication):
+        log.warning("Nanit rejected a write: HTTP %s: %s", exc.status, exc.detail)
+        known = ", ".join(KNOWN_MEDICATIONS.values())
+        return 422, (
+            f"Nanit does not know that medication.{tail} Names known to work: {known}. "
+            "Anything else has to be logged in the Nanit app."
+        )
     if isinstance(exc, WriteRejected):
         log.warning("Nanit rejected a write: HTTP %s: %s", exc.status, exc.detail)
         # Said plainly so an assistant does not keep retrying variations of the same entry.
@@ -447,6 +463,92 @@ async def log_pumping(
         )
     request = Pumping(
         at=start, duration_s=seconds, left_amount_ml=left, right_amount_ml=right, unit=unit
+    )
+    return await write_entry(
+        config, service_factory, request, dry_run=dry_run, test=test, note=note, now=now
+    )
+
+
+def _text(value: Any, name: str, limit: int, *, required: bool = False) -> str | None:
+    """A short piece of free text, stripped; None when left out."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        if required:
+            raise ToolInputError(f"{name} is required.")
+        return None
+    if not isinstance(value, str):
+        raise ToolInputError(f"{name} must be text.")
+    value = " ".join(value.split())
+    if len(value) > limit:
+        raise ToolInputError(f"{name} is too long: keep it under {limit} characters.")
+    return value
+
+
+async def log_sleep(
+    config: Config,
+    service_factory: Callable,
+    duration_minutes: float,
+    at: str | None = None,
+    dry_run: bool = False,
+    test: bool = False,
+    note: str | None = None,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    now = now or datetime.now(config.tz)
+    seconds = _number(duration_minutes, "duration_minutes", MAX_SLEEP_S / 60, " minutes, over a day,") * 60
+    if seconds < 60:
+        raise ToolInputError("A sleep under one minute is too short. Please check it.")
+    start = _when(at, now, config)
+    if start is None:  # told after the baby woke, so it began this long ago
+        start = (now.astimezone(UTC) - timedelta(seconds=seconds)).astimezone(config.tz)
+    elif start + timedelta(seconds=seconds) > now + FUTURE_ALLOWANCE:
+        raise ToolInputError(
+            "That sleep would end in the future. `at` is when the baby FELL ASLEEP: check it."
+        )
+    return await write_entry(
+        config, service_factory, Sleep(at=start, duration_s=seconds),
+        dry_run=dry_run, test=test, note=note, now=now,
+    )  # fmt: skip
+
+
+async def log_solids(
+    config: Config,
+    service_factory: Callable,
+    food: str | None = None,
+    at: str | None = None,
+    dry_run: bool = False,
+    test: bool = False,
+    note: str | None = None,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    now = now or datetime.now(config.tz)
+    request = Solids(at=_when(at, now, config) or now, food=_text(food, "food", MAX_FOOD_CHARS))
+    return await write_entry(
+        config, service_factory, request, dry_run=dry_run, test=test, note=note, now=now
+    )
+
+
+async def log_medication(
+    config: Config,
+    service_factory: Callable,
+    name: str,
+    dose: str | None = None,
+    at: str | None = None,
+    dry_run: bool = False,
+    test: bool = False,
+    note: str | None = None,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    now = now or datetime.now(config.tz)
+    name = _text(name, "name", MAX_MEDICATION_CHARS, required=True)
+    if not medication_id(name):
+        raise ToolInputError("name must be the medication's name, for example Tylenol.")
+    # Say the name Nanit will show: "acetaminophen" is stored, and confirmed, as Tylenol.
+    name = KNOWN_MEDICATIONS.get(medication_id(name), name)
+    request = Medication(
+        at=_when(at, now, config) or now, name=name, dose=_text(dose, "dose", MAX_DOSE_CHARS)
     )
     return await write_entry(
         config, service_factory, request, dry_run=dry_run, test=test, note=note, now=now

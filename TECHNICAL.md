@@ -15,7 +15,7 @@ break this. See [NOTICE.md](NOTICE.md) for where the API knowledge comes from.
 | Login with MFA (texted code), session file | **Works against real Nanit** (first login 2026-12-07). Adapted from the open-source `aionanit` client. |
 | Token refresh | **Works against real Nanit** (2026-12-07): a refresh rotates both tokens, and the Mac and the deployed server both carried on with the new pair. An access token lasts 3 hours. How long a session lasts before Nanit wants a new login is still unknown. |
 | Reading: babies, care logs, summary | **Works against real Nanit** (2026-12-07). Same `GET /babies/{uid}/calendar` call `ha-nanit` uses. |
-| **Writing entries** (bottle, diaper, nursing, pumping) | **Works against real Nanit** (2026-12-07): `POST /babies/{uid}/diary/logs` answers 201 with the stored row. Each type was written with the note TEST, seen in the Nanit app and deleted. On 2026-12-08 a nursing entry with no note was refused (Nanit wants a `comment` in every entry); every entry now carries one, empty when there is no note, and bottle, nursing and all four diaper kinds (wet, dirty, both, dry) were written that way and deleted. The same day every shape found in the family's own entries was written and deleted: nursing on one side, both sides and uneven sides, whole-millilitre bottles (Nanit refuses a bottle amount that is not a decimal, so 35 goes out as 35.0), entries with a note, pumping (duration only, with amounts, with a total), and times 90 minutes, 6 hours and 2 days back. |
+| **Writing entries** (bottle, diaper, nursing, pumping, sleep, solids, medication) | **Works against real Nanit** (2026-12-07): `POST /babies/{uid}/diary/logs` answers 201 with the stored row. Each type was written with the note TEST, seen in the Nanit app and deleted. On 2026-12-08 a nursing entry with no note was refused (Nanit wants a `comment` in every entry); every entry now carries one, empty when there is no note, and bottle, nursing and all four diaper kinds (wet, dirty, both, dry) were written that way and deleted. The same day every shape found in the family's own entries was written and deleted: nursing on one side, both sides and uneven sides, whole-millilitre bottles (Nanit refuses a bottle amount that is not a decimal, so 35 goes out as 35.0), entries with a note, pumping (duration only, with amounts, with a total), and times 90 minutes, 6 hours and 2 days back. Later that day sleep (a nap entered by hand), solids and medication were added through the connector, each written with the note TEST, read back and deleted. Medication only works for names Nanit knows (Tylenol, Motrin, Advil, Gripe Water, Benadryl, Zyrtec, Amoxicillin and Mylicon were accepted); the food for solids and the dose of a medication are kept in the entry's note, because no field for them is known. These three are connector tools only: not in the CLI, the voice endpoint or the shortcuts. |
 | **Deleting entries** | **Works against real Nanit** (2026-12-07): `DELETE /babies/{uid}/diary/logs/{id}` answers 200. |
 | HTTP server (`/log`, `/summary`, `/health`) | **Works against real Nanit** (2026-12-07), run on this Mac: a spoken-style sentence was logged, seen in the app and deleted. Not yet tried from a phone. |
 | MCP server | **Works against real Nanit** (2026-12-07) for `get_summary` and a dry-run `log_bottle`, registered in Claude Code. Real writes go through the same code as the CLI. |
@@ -242,7 +242,7 @@ sentence out, so anything that can make an HTTP POST can use it later.
 
 `nanit mcp` runs an MCP server over stdio with these tools: `get_recent_logs`,
 `get_summary`, `export_logs`, `log_bottle`, `log_nursing`, `log_diaper`, `log_pumping`,
-`delete_log`. Each log tool takes an optional `note`. There is no edit tool: to correct an
+`log_sleep`, `log_solids`, `log_medication`, `delete_log`. Each log tool takes an optional `note`. There is no edit tool: to correct an
 entry, log the corrected one and delete the old one.
 The write tools take `dry_run` and `test`, like the CLI.
 
@@ -276,7 +276,7 @@ it up, for stdio and for the connector below.
 
 ### Connector for Claude and ChatGPT (phone included)
 
-The HTTP server also answers the same eight tools at one extra address when
+The HTTP server also answers the same eleven tools at one extra address when
 `NANIT_MCP_SECRET` is set:
 
 ```

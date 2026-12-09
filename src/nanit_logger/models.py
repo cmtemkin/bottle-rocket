@@ -16,6 +16,9 @@ TYPE_BOTTLE = "bottle_feed"
 TYPE_NURSING = "nursing"
 TYPE_DIAPER = "diaper_change"
 TYPE_PUMPING = "pumping"
+TYPE_SLEEP = "sleep"  # a nap or night sleep logged by hand (the camera's are auto_sleep)
+TYPE_SOLIDS = "solids"
+TYPE_MEDICATION = "medication"
 FEED_TYPES = frozenset({TYPE_BOTTLE, TYPE_NURSING})
 
 # Nanit's diaper values (the "change_type" field) and our spoken/CLI words for them.
@@ -57,6 +60,7 @@ class Entry:
     right_amount_ml: float | None = None  # pumping
     duration_s: float | None = None  # pumping, sleep
     end_time: datetime | None = None  # UTC, when the row gives one
+    medication_name: str | None = None  # medication: the name Nanit shows, e.g. "Tylenol"
     comment: str | None = None  # the entry's note
     logged_by: str | None = None  # name of the person who logged it
     # The row exactly as Nanit sent it, so nothing the API returns is lost in exports.
@@ -104,7 +108,35 @@ class Pumping:
     note: str | None = None
 
 
-WriteRequest = BottleFeed | Nursing | DiaperChange | Pumping
+@dataclass(frozen=True)
+class Sleep:
+    """A nap or night sleep entered by hand."""
+
+    at: datetime  # when the baby fell asleep
+    duration_s: float
+    note: str | None = None
+
+
+@dataclass(frozen=True)
+class Solids:
+    """A solid-food meal. Nanit has no field for the food, so it goes into the note."""
+
+    at: datetime
+    food: str | None = None
+    note: str | None = None
+
+
+@dataclass(frozen=True)
+class Medication:
+    """One dose. ``name`` is what the person said; diary_api turns it into Nanit's id."""
+
+    at: datetime
+    name: str
+    dose: str | None = None  # free text such as "2.5 ml"; goes into the note
+    note: str | None = None
+
+
+WriteRequest = BottleFeed | Nursing | DiaperChange | Pumping | Sleep | Solids | Medication
 
 
 @dataclass(frozen=True)

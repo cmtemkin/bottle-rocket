@@ -47,8 +47,8 @@ PAGE = """<!doctype html>
 <body>
 <main>
   <h1>Bottle Rocket</h1>
-  <p class="soft">A talk-to-it baby log for Nanit: log bottles, nursing, diapers and pumping
-  by talking to Claude or ChatGPT. This is your own private copy.</p>
+  <p class="soft">A talk-to-it baby log for Nanit: log bottles, nursing, diapers, pumping,
+  naps, solids and medications by talking to Claude or ChatGPT. This is your own private copy.</p>
 
   <div class="card" id="problem" hidden></div>
 
@@ -109,7 +109,7 @@ PAGE = """<!doctype html>
         authentication".</li>
       </ol>
       <p class="soft">Then just say what happened: "35 ml bottle ten minutes ago", "dry diaper",
-      "nursed both sides from midnight to 12:11". A connector added on the web also works in
+      "nursed both sides from midnight to 12:11", "napped 40 minutes in the car". A connector added on the web also works in
       the phone app.</p>
     </div>
     <p class="soft">Keep this page's address. If the assistant ever says the Nanit session has

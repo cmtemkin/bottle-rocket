@@ -186,3 +186,10 @@ def test_deletion_names_an_older_day_when_given_now():
 )
 def test_time_ago(delta, expected):
     assert time_ago(NOW - delta, NOW) == expected
+
+
+def test_describe_solids_and_medication():
+    assert describe_entry(entry("solids", comment="oatmeal"), TZ, "oz") == 'solids "oatmeal"'
+    assert describe_entry(entry("medication", medication_name="Tylenol"), TZ, "oz") == "Tylenol"
+    assert describe_entry(entry("medication"), TZ, "oz") == "medication"
+    assert describe_entry(entry("sleep", duration_s=1800), TZ, "oz") == "sleep, 30 min"

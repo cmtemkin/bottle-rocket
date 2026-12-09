@@ -100,7 +100,7 @@ def test_sign_in_with_a_code_claims_the_copy_and_everything_works(client, nanit,
     listed = client.post(
         done["connector_url"], json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, headers=MCP_HEADERS
     )
-    assert listed.status_code == 200 and len(listed.json()["result"]["tools"]) == 8
+    assert listed.status_code == 200 and len(listed.json()["result"]["tools"]) == 11
     wrong = client.post("/mcp/" + "x" * 48, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     assert wrong.status_code == 404
 

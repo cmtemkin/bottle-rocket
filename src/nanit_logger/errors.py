@@ -49,6 +49,10 @@ class WriteRejected(NanitError):
         self.detail = detail
 
 
+class UnknownMedication(WriteRejected):
+    """Nanit has no medication with that id (HTTP 422 "unknown medication_id")."""
+
+
 class WriteUnconfirmed(ApiError):
     """A write was sent but no clear answer came back (timeout, dropped connection, HTTP 5xx).
 

@@ -130,10 +130,26 @@ class FakeNanit:
             return web.json_response({"message": "unauthorized"}, status=401)
         if self.create_status is not None:
             return web.Response(status=self.create_status, text=self.create_text)
-        if body.get("type") not in ("bottle_feed", "nursing", "diaper_change", "pumping"):
-            return web.Response(
-                status=422, text='{"message": "In: [:type] val: :moon fails spec: :log/type"}'
+        if body.get("type") not in (
+            "bottle_feed", "nursing", "diaper_change", "pumping", "sleep", "solids", "medication"
+        ):  # fmt: skip
+            return web.Response(  # as real Nanit answered an unknown type on 2026-12-08
+                status=422, text='{"message": {"error": "unsupported-type"}}'
             )
+        if body["type"] == "sleep" and "duration" not in body:
+            return web.Response(
+                status=422,
+                text='{"message": {"problems": [{"pred": ["clojure.core/fn", ["%"], '
+                '["clojure.core/contains?", "%", "duration"]]}]}}',
+            )
+        if body["type"] == "medication":
+            known = {"tylenol": "Tylenol", "motrin": "Motrin", "gripe_water": "Gripe Water"}
+            given = body.get("medication_id")
+            if given not in known:  # as real Nanit answered on 2026-12-08
+                return web.Response(
+                    status=422, text='{"message": {"error": "unknown medication_id [%s]"}}' % given
+                )
+            body = {**body, "medication_name": known[given], "is_custom": False}
         if not isinstance(body.get("time"), int):
             return web.Response(
                 status=422, text='{"message": "val: {} fails spec: :log/entry predicate: time"}'

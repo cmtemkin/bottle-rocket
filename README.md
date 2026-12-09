@@ -2,8 +2,9 @@
 
 A talk-to-it baby log for Nanit.
 
-Log bottles, nursing, diapers and pumping in your own Nanit app by talking to Claude or
-ChatGPT: "35 ml bottle ten minutes ago", "dry diaper", "when was the last feed?"
+Log bottles, nursing, diapers, pumping, naps, solids and medications in your own Nanit app by
+talking to Claude or ChatGPT: "35 ml bottle ten minutes ago", "dry diaper", "napped 40 minutes
+in the car", "when was the last feed?"
 
 You run your own private copy. It talks only to Nanit and to the assistant you connect; nobody
 else, including the person who shared this with you, can see your baby's log.
@@ -26,6 +27,12 @@ account.
 2. **Connect your Nanit account.** When Vercel says it is done, press **Visit** (or open the
    address it shows, which ends in `.vercel.app`). Sign in with your Nanit email and password,
    then type the code Nanit texts you. The page then shows your **connector address**.
+
+   | Sign in | Type the texted code | Copy your connector address |
+   | --- | --- | --- |
+   | ![Sign-in form](docs/setup-1-sign-in.png) | ![Code step](docs/setup-2-code.png) | ![Connected page](docs/setup-3-connected.png) |
+
+   (Pictures from a demo copy; the address shown is made up.)
 
 3. **Add it to your assistant.**
    - **Claude:** claude.ai → Settings → Connectors → Add custom connector. Name it Nanit and
@@ -54,7 +61,33 @@ account.
 - **To stop using it,** delete the project in Vercel (Settings → Delete Project) and remove
   the connector from your assistant.
 
+## What you can log
+
+| Say something like | What lands in Nanit |
+| --- | --- |
+| "35 ml bottle ten minutes ago", "3 oz of formula at 4:50" | Bottle feed |
+| "Nursed left side 12 minutes", "nursed both sides from midnight to 12:11" | Nursing |
+| "Wet diaper", "dirty diaper", "dry diaper" | Diaper change |
+| "Pumped 15 minutes, 60 ml left and 45 right" | Pumping |
+| "Napped 40 minutes in the car", "slept from 1:15 to 2:30" | Sleep (the camera still logs crib sleep itself) |
+| "Had half a banana and some oatmeal" | Solids, with the food as the note |
+| "Gave Tylenol, 2.5 ml" | Medication, with the dose as the note |
+
+You can also ask "when was the last feed?", "how is today going?", ask for an export for the
+pediatrician, or have an entry deleted.
+
+Medications only work for names Nanit itself knows. Known to work: Tylenol, Motrin, Advil,
+Gripe Water, Benadryl, Zyrtec, Amoxicillin and Mylicon. For anything else the assistant will
+tell you Nanit refused it; log that one in the Nanit app. The assistant records the dose you
+say and never suggests one.
+
 ## Is my Nanit login safe?
+
+- **Can someone open my copy's page and get the connector address?** No. Anyone who finds
+  the page sees only the sign-in form. The address is shown only after a successful sign-in
+  with your Nanit email, password and the code texted to your phone, and the page does not
+  keep it on screen after you close it. Until you have signed in the first time, the copy
+  belongs to nobody, so do step 2 right after step 1.
 
 - **You never give your password to anyone else.** You type it into your own copy, running in
   your own Vercel account. It is sent to Nanit over an encrypted connection to sign in, and

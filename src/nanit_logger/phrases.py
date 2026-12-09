@@ -8,12 +8,17 @@ from .models import (
     TYPE_BOTTLE,
     TYPE_DIAPER,
     TYPE_NURSING,
+    TYPE_MEDICATION,
     TYPE_PUMPING,
+    TYPE_SOLIDS,
     BottleFeed,
     DiaperChange,
     Entry,
+    Medication,
     Nursing,
     Pumping,
+    Sleep,
+    Solids,
     WriteRequest,
     WriteResult,
 )
@@ -113,6 +118,14 @@ def confirmation(
                 parts.append(f"{side} {format_amount(ml, request.unit)}")
         start = "starting at" if request.duration_s else "at"
         return f"{head} {', '.join(parts)}, {start} {when}."
+    if isinstance(request, Sleep):
+        return f"{head} sleep, {format_duration(request.duration_s)}, starting at {when}."
+    if isinstance(request, Solids):
+        food = f": {request.food}" if request.food else ""
+        return f"{head} solids{food} at {when}."
+    if isinstance(request, Medication):
+        dose = f", {request.dose}," if request.dose else ""
+        return f"{head} {request.name}{dose} at {when}."
     raise TypeError(f"not a write request: {request!r}")
 
 
@@ -142,6 +155,10 @@ def describe_entry(entry: Entry, tz: tzinfo, units: str) -> str:
         if not seconds and entry.end_time:
             seconds = (entry.end_time - entry.time).total_seconds()
         text = f"sleep, {format_duration(seconds)}" if seconds and seconds > 0 else "sleep"
+    elif kind == TYPE_SOLIDS:
+        text = "solids"
+    elif kind == TYPE_MEDICATION:
+        text = entry.medication_name or "medication"
     else:
         text = kind.replace("_", " ")
     if entry.comment:

@@ -547,11 +547,14 @@ TOOL_NAMES = {
     "log_nursing",
     "log_diaper",
     "log_pumping",
+    "log_sleep",
+    "log_solids",
+    "log_medication",
     "delete_log",
 }
 
 
-def test_server_lists_the_eight_tools_with_descriptions():
+def test_server_lists_the_eleven_tools_with_descriptions():
     from mcp import Client
 
     fake, factory = make()
@@ -566,7 +569,10 @@ def test_server_lists_the_eight_tools_with_descriptions():
     by_name = {t.name: t for t in listed}
     for tool in listed:
         assert tool.description and len(tool.description) > 40, tool.name
-    for name in ("log_bottle", "log_nursing", "log_diaper", "log_pumping"):
+    for name in (
+        "log_bottle", "log_nursing", "log_diaper", "log_pumping",
+        "log_sleep", "log_solids", "log_medication",
+    ):  # fmt: skip
         assert "real" in by_name[name].description and "dry_run" in by_name[name].description
         assert "Do not guess" in by_name[name].description
         assert "note" in by_name[name].input_schema["properties"], name
@@ -597,3 +603,85 @@ def test_server_call_writes_and_reports_errors_as_tool_errors():
     assert bad.is_error and "more than zero" in bad.content[0].text
     assert down.is_error and down.content[0].text.endswith("Could not reach Nanit. Nothing was logged.")
     assert "Traceback" not in down.content[0].text
+
+
+# --- log_sleep, log_solids, log_medication ------------------------------------------------
+
+
+def test_log_sleep_starts_that_long_ago_or_at_the_given_time():
+    from nanit_logger.models import Sleep
+
+    fake, factory = make()
+    result = run(tools.log_sleep(CONFIG, factory, 90, now=NOW))
+    assert result["message"] == "Logged sleep, 1 hr 30 min, starting at 4:32 PM."
+    run(tools.log_sleep(CONFIG, factory, 45, at="1:15pm", note="in the car", now=NOW))
+    first, second = fake.logged
+    assert isinstance(first, Sleep) and first.duration_s == 5400
+    assert first.at == NOW - timedelta(minutes=90)
+    assert (second.at.hour, second.at.minute, second.note) == (13, 15, "in the car")
+
+
+@pytest.mark.parametrize(
+    ("arguments", "match"),
+    [
+        ({"duration_minutes": 0}, "more than zero"),
+        ({"duration_minutes": 0.5}, "too short"),
+        ({"duration_minutes": 1500}, "too large"),
+        ({"duration_minutes": 60, "at": "10 minutes ago"}, "FELL ASLEEP"),
+    ],
+)
+def test_log_sleep_rejects(arguments, match):
+    fake, factory = make()
+    with pytest.raises(tools.ToolInputError, match=match):
+        run(tools.log_sleep(CONFIG, factory, **arguments, now=NOW))
+    assert fake.logged == []
+
+
+def test_log_solids_with_and_without_a_food():
+    from nanit_logger.models import Solids
+
+    fake, factory = make()
+    plain = run(tools.log_solids(CONFIG, factory, now=NOW))
+    named = run(tools.log_solids(CONFIG, factory, "  half a   banana ", at="5:30pm", now=NOW))
+    assert plain["message"] == "Logged solids at 6:02 PM."
+    assert named["message"] == "Logged solids: half a banana at 5:30 PM."
+    assert [type(r) for r in fake.logged] == [Solids, Solids]
+    assert fake.logged[1].food == "half a banana"
+    with pytest.raises(tools.ToolInputError, match="too long"):
+        run(tools.log_solids(CONFIG, factory, "x" * 101, now=NOW))
+
+
+def test_log_medication_keeps_the_dose_as_said():
+    from nanit_logger.models import Medication
+
+    fake, factory = make()
+    result = run(tools.log_medication(CONFIG, factory, "Tylenol", "2.5 ml", now=NOW))
+    assert result["message"] == "Logged Tylenol, 2.5 ml, at 6:02 PM."
+    dry = run(tools.log_medication(CONFIG, factory, "Motrin", dry_run=True, test=True, now=NOW))
+    assert dry["message"] == "Dry run: would log Motrin at 6:02 PM."
+    [request] = fake.logged  # the dry run sent nothing
+    assert isinstance(request, Medication) and (request.name, request.dose) == ("Tylenol", "2.5 ml")
+
+
+@pytest.mark.parametrize("name", [None, "", "   ", "?!", 5, "x" * 41])
+def test_log_medication_needs_a_name(name):
+    fake, factory = make()
+    with pytest.raises(tools.ToolInputError):
+        run(tools.log_medication(CONFIG, factory, name, now=NOW))
+    assert fake.logged == []
+
+
+def test_an_unknown_medication_is_explained_with_the_names_that_work():
+    from nanit_logger.errors import UnknownMedication
+
+    error = UnknownMedication("no", 422, '{"message":{"error":"unknown medication_id [x]"}}')
+    status, text = tools.explain_error(error, after=tools.NOTHING_LOGGED)
+    assert status == 422
+    assert text.startswith("Nanit does not know that medication. Nothing was logged.")
+    assert "Tylenol" in text and "Nanit app" in text
+
+
+def test_log_medication_confirms_with_the_name_nanit_shows():
+    fake, factory = make()
+    result = run(tools.log_medication(CONFIG, factory, "acetaminophen", now=NOW))
+    assert result["message"] == "Logged Tylenol at 6:02 PM."

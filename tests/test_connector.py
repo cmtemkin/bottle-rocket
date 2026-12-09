@@ -13,7 +13,8 @@ URL = f"/mcp/{SECRET}"
 HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
 TOOLS = {
     "get_recent_logs", "get_summary", "export_logs",
-    "log_bottle", "log_nursing", "log_diaper", "log_pumping", "delete_log",
+    "log_bottle", "log_nursing", "log_diaper", "log_pumping", "log_sleep", "log_solids",
+    "log_medication", "delete_log",
 }  # fmt: skip
 
 
@@ -188,3 +189,15 @@ def test_a_subscription_stream_is_refused_at_once(client):
     capabilities = modern("server/discover", {}).json()["result"]["capabilities"]
     assert capabilities["tools"]["listChanged"] is False
     assert modern("tools/list", {}).status_code == 200
+
+
+def test_sleep_solids_and_medication_through_the_connector(client, fake):
+    for name, arguments in (
+        ("log_sleep", {"duration_minutes": 40}),
+        ("log_solids", {"food": "oatmeal"}),
+        ("log_medication", {"name": "Tylenol", "dose": "2.5 ml"}),
+    ):
+        assert call(client, name, arguments)["isError"] is False, name
+    assert [type(r).__name__ for r in fake.logged] == ["Sleep", "Solids", "Medication"]
+    recent = call(client, "get_recent_logs", {"hours": 2, "entry_type": "medication"})
+    assert recent["isError"] is False

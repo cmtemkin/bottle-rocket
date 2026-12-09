@@ -19,6 +19,10 @@ WHAT NANIT ACCEPTED (2026-12-07 and 2026-12-08):
               "comment": "..."}
     pumping  {"type": "pumping", "time": <unix s>, "duration": <s>, "left_amount": <ml>,
               "right_amount": <ml>, "comment": "..."}  (any one of the three is enough)
+    sleep    {"type": "sleep", "time": <unix s, fell asleep>, "duration": <s>, "comment": "..."}
+    solids   {"type": "solids", "time": <unix s>, "comment": "..."}
+    medication {"type": "medication", "time": <unix s>, "medication_id": "tylenol",
+              "comment": "..."}
   Delete: DELETE /babies/{baby_uid}/diary/logs/{uid}, answer HTTP 200 with the deleted row
       under "diary_log".
   A body Nanit dislikes gets HTTP 422 with a clojure.spec message naming the problem. A
@@ -53,7 +57,23 @@ STATUS:
                                   amounts without a duration. With none of the three Nanit
                                   answers 422 "at least one of duration, left-amount or
                                   right-amount must be greater than zero"
-    other entry types             not built, not tried (the camera makes the sleep entries)
+    sleep body                    confirmed 2026-12-08: "duration" is required (422 without
+                                  it); Nanit answers with end_time = time + duration. 0 s
+                                  and a start 25 hours back were accepted. The camera's own
+                                  entries are a different type (auto_sleep) and are not written
+    solids body                   confirmed 2026-12-08 with only type, time and comment. No
+                                  other field is known (a 422 only names REQUIRED fields), so
+                                  the food goes into the comment
+    medication body               confirmed 2026-12-08: "medication_id" is required and must
+                                  be a string Nanit knows, else 422 "unknown medication_id [x]".
+                                  Ids are lower case ("Tylenol" was refused). Accepted that
+                                  day: tylenol, motrin, advil, gripe_water, benadryl, zyrtec,
+                                  amoxicillin, mylicon. Refused: acetaminophen, ibuprofen,
+                                  simethicone, vitamin_d, probiotics, other. Nanit answers
+                                  with medication_name and is_custom. No dose field is known,
+                                  so the dose goes into the comment. Where the app keeps
+                                  custom medications is NOT known (that would be a new endpoint)
+    other entry types             not built, not tried
 """
 
 from __future__ import annotations
@@ -63,17 +83,23 @@ import re
 from typing import Any
 
 from .api import NanitApi
-from .errors import ApiError, WriteRejected, WriteUnconfirmed
+from .errors import ApiError, UnknownMedication, WriteRejected, WriteUnconfirmed
 from .models import (
     DIAPER_TO_NANIT,
     TYPE_BOTTLE,
     TYPE_DIAPER,
     TYPE_NURSING,
     TYPE_PUMPING,
+    TYPE_MEDICATION,
+    TYPE_SLEEP,
+    TYPE_SOLIDS,
     BottleFeed,
     DiaperChange,
+    Medication,
     Nursing,
     Pumping,
+    Sleep,
+    Solids,
     WireRequest,
     WriteRequest,
 )
@@ -90,6 +116,37 @@ _FORBIDDEN = (
     "Nanit refused the write (HTTP 403): this account may not be allowed to write care logs "
     "(Nanit offers care logs to Owner and Admin accounts)."
 )
+
+
+# Medication ids Nanit accepted on 2026-12-08, with the name it showed for each.
+KNOWN_MEDICATIONS = {
+    "tylenol": "Tylenol",
+    "motrin": "Motrin",
+    "advil": "Advil",
+    "gripe_water": "Gripe Water",
+    "benadryl": "Benadryl",
+    "zyrtec": "Zyrtec",
+    "amoxicillin": "Amoxicillin",
+    "mylicon": "Mylicon",
+}
+# Generic names Nanit refused, mapped to the brand it does know.
+_MEDICATION_ALIASES = {
+    "acetaminophen": "tylenol",
+    "paracetamol": "tylenol",
+    "ibuprofen": "motrin",
+    "simethicone": "mylicon",
+    "gas_drops": "mylicon",
+}
+
+
+def medication_id(name: str) -> str:
+    """Nanit's id for a spoken medication name: "Gripe Water" -> "gripe_water".
+
+    A name that is not in the tables is still tried as lower case with underscores, so a
+    medication Nanit knows and this list does not still works; Nanit refuses the rest.
+    """
+    slug = re.sub(r"[^a-z0-9]+", "_", name.strip().lower()).strip("_")
+    return _MEDICATION_ALIASES.get(slug, slug)
 
 
 # --- Builders (pure: no network) --------------------------------------------------------
@@ -140,6 +197,19 @@ def build_create(baby_uid: str, request: WriteRequest) -> WireRequest:
         if len(body) == 2:
             raise ValueError("A pumping entry needs a duration or an amount")
         comment = request.note
+    elif isinstance(request, Sleep):
+        body = {"type": TYPE_SLEEP, "time": time, "duration": int(round(request.duration_s))}
+        comment = request.note
+    elif isinstance(request, Solids):
+        # No field for the food is known, so it goes into the note.
+        body = {"type": TYPE_SOLIDS, "time": time}
+        comment = _comment(request.food, request.note)
+    elif isinstance(request, Medication):
+        identifier = medication_id(request.name)
+        if not identifier:
+            raise ValueError("A medication entry needs the medication's name")
+        body = {"type": TYPE_MEDICATION, "time": time, "medication_id": identifier}
+        comment = _comment(request.dose, request.note)  # no dose field is known
     else:
         raise TypeError(f"not a write request: {type(request).__name__}")
     # Nanit refuses an entry without the "comment" key (422, seen for nursing on 2026-12-08).
@@ -192,6 +262,8 @@ async def _send(api: NanitApi, access_token: str, wire: WireRequest, what: str) 
 
 
 def _common_rejections(status: int, text: str, what: str, builder: str) -> None:
+    if status == 422 and "unknown medication_id" in text:
+        raise UnknownMedication("Nanit does not know that medication.", status, detail=text)
     if status in (400, 422):
         message = _REJECTED_422.format(what=what, status=status, builder=builder)
         raise WriteRejected(message, status, detail=text)

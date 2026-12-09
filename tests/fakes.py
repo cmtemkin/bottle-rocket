@@ -19,7 +19,10 @@ from nanit_logger.models import (
     DiaperChange,
     Entry,
     Nursing,
+    Medication,
     Pumping,
+    Sleep,
+    Solids,
     WriteRequest,
     WriteResult,
 )
@@ -69,6 +72,20 @@ def entry_from_request(uid: str, baby_uid: str, request: WriteRequest) -> Entry:
             right_amount_ml=request.right_amount_ml,
             comment=request.note,
         )
+    if isinstance(request, Sleep):
+        return Entry(
+            uid=uid, type="sleep", time=time, baby_uid=baby_uid,
+            duration_s=request.duration_s, comment=request.note,
+        )  # fmt: skip
+    if isinstance(request, Solids):
+        comment = "; ".join(p for p in (request.food, request.note) if p) or None
+        return Entry(uid=uid, type="solids", time=time, baby_uid=baby_uid, comment=comment)
+    if isinstance(request, Medication):
+        comment = "; ".join(p for p in (request.dose, request.note) if p) or None
+        return Entry(
+            uid=uid, type="medication", time=time, baby_uid=baby_uid,
+            medication_name=request.name, comment=comment,
+        )  # fmt: skip
     raise TypeError(f"not a write request: {request!r}")
 
 
