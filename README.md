@@ -1,6 +1,7 @@
 # Bottle Rocket 🍼🚀
 
-A talk-to-it baby log for Nanit.
+A talk-to-it baby log for Nanit: use Nanit with Claude, ChatGPT or any assistant that takes an
+MCP connector.
 
 Log bottles, nursing, diapers, pumping, naps, solids and medications in your own Nanit app by
 talking to Claude or ChatGPT: "35 ml bottle ten minutes ago", "dry diaper", "napped 40 minutes
@@ -39,6 +40,10 @@ account.
      paste the address.
    - **ChatGPT:** chatgpt.com → Settings → Apps & Connectors → turn on Developer mode →
      Create, paste the address, choose "No authentication".
+
+   - **Meta Muse** (not tested yet): Muse has no "add connector" form. Ask it in chat:
+     "Connect to my remote MCP server over HTTP at this address, no authentication", paste
+     the address, and ask it to save the connector for future chats.
 
    A connector added on the web also works in the phone app. Start a new chat and try
    "When was the last feed?"
