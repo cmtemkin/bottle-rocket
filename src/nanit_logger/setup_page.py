@@ -108,7 +108,7 @@ PAGE = """<!doctype html>
         <li>Turn on Developer mode, choose Create, paste the address, and pick "No
         authentication".</li>
       </ol>
-      <h2>Or Meta Muse (not tested yet)</h2>
+      <h2>Or Meta Muse</h2>
       <ol>
         <li>Muse has no connector form. In a chat, say: "Connect to my remote MCP server over
         HTTP at this address, no authentication", and paste the address.</li>

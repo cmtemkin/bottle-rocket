@@ -41,7 +41,7 @@ account.
    - **ChatGPT:** chatgpt.com → Settings → Apps & Connectors → turn on Developer mode →
      Create, paste the address, choose "No authentication".
 
-   - **Meta Muse** (not tested yet): Muse has no "add connector" form. Ask it in chat:
+   - **Meta Muse:** Muse has no "add connector" form. Ask it in chat:
      "Connect to my remote MCP server over HTTP at this address, no authentication", paste
      the address, and ask it to save the connector for future chats.
 
