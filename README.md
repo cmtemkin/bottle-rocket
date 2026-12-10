@@ -50,16 +50,6 @@ account.
    A connector added on the web also works in the phone app. Start a new chat and try
    "When was the last feed?"
 
-## Add Siri (optional)
-
-After setting up, your copy's page has an **Add it to Siri** section with two shortcuts:
-"Hey Siri, Log Baby" (then say what happened) and "Hey Siri, Baby Summary". Open the page on
-your iPhone, tap a shortcut, choose Add Shortcut, and paste the address and voice token the
-page shows when the shortcut asks for them.
-
-Siri handles bottles, nursing and diapers. Naps, solids, pumping and medications go through
-Claude or ChatGPT.
-
 ## Good to know
 
 - **Your password** is sent to Nanit to sign in and is not saved. Your copy keeps the sign-in

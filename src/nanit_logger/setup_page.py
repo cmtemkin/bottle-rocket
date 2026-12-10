@@ -118,27 +118,6 @@ PAGE = """<!doctype html>
       "nursed both sides from midnight to 12:11", "napped 40 minutes in the car". A connector added on the web also works in
       the phone app.</p>
     </div>
-    <div class="card">
-      <h2 style="margin-top:0">Add it to Siri (optional)</h2>
-      <p>Say "Hey Siri, Log Baby" and then what happened, or "Hey Siri, Baby Summary" to hear
-      how the day is going. Siri handles bottles, nursing and diapers; naps, solids, pumping
-      and medications go through your assistant.</p>
-      <ol>
-        <li>On your iPhone, open this page and tap a shortcut:
-        <a id="siri-log" href="https://github.com/cmtemkin/bottle-rocket/raw/main/shortcuts/share/Log%20Baby.shortcut">Log Baby</a> or
-        <a id="siri-summary" href="https://github.com/cmtemkin/bottle-rocket/raw/main/shortcuts/share/Baby%20Summary.shortcut">Baby Summary</a>.
-        Open the downloaded file and choose Add Shortcut.</li>
-        <li>It asks two questions. Paste these two values:</li>
-      </ol>
-      <label>Address</label>
-      <div class="address" id="voiceaddr"></div>
-      <button class="plain" type="button" data-copy="voiceaddr">Copy address</button>
-      <label>Voice token</label>
-      <div class="address" id="voicetoken"></div>
-      <button class="plain" type="button" data-copy="voicetoken">Copy token</button>
-      <p class="soft">The voice token works like a password too. The shortcuts hold no secrets
-      themselves: your answers stay on your phone.</p>
-    </div>
     <p class="soft">Keep this page's address. If the assistant ever says the Nanit session has
     expired, come back here and sign in again; your connector address stays the same.</p>
   </div>
@@ -169,8 +148,6 @@ PAGE = """<!doctype html>
   function show(data) {
     voiceToken = data.voice_token;
     $("connector").textContent = data.connector_url;
-    $("voiceaddr").textContent = location.origin;
-    $("voicetoken").textContent = data.voice_token;
     showUnits(data.units);
     $("signin").hidden = true; $("done").hidden = false;
     $("password").value = ""; $("code").value = "";
@@ -213,13 +190,6 @@ PAGE = """<!doctype html>
       if (!data.ok) { note(data.message, "bad"); return; }
       show(data);
     }).catch(function () { $("go").disabled = false; note("Could not reach this server. Try again.", "bad"); });
-  });
-  Array.prototype.forEach.call(document.querySelectorAll("[data-copy]"), function (button) {
-    button.addEventListener("click", function () {
-      navigator.clipboard.writeText($(button.getAttribute("data-copy")).textContent).then(function () {
-        button.textContent = "Copied";
-      });
-    });
   });
   $("copy").addEventListener("click", function () {
     navigator.clipboard.writeText($("connector").textContent).then(function () {
